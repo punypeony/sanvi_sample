@@ -4,6 +4,7 @@ import ProductImage from '../components/ProductImage';
 import Hero from '../sections/Hero';
 import Reviews from '../sections/Reviews';
 import RevealText from '../sections/RevealText';
+import Tuned from '../sections/Tuned';
 import PageReady from './PageReady';
 import StageCover from './StageCover';
 
@@ -89,6 +90,8 @@ export default function Home() {
             Explore {flagship.name}
           </Link>
         </section>
+
+        <Tuned />
 
         <Reviews />
 

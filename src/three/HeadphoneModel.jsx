@@ -8,6 +8,8 @@ import { COLORWAYS, COLORWAYS_BY_ID, DEFAULT_COLORWAY_ID } from './colorways';
 import { scrollStore, takeSnap } from '../scroll/scrollStore';
 import { retainModel } from './stageSession';
 import { modelFocus, paintHighlight, subscribeHighlight } from './modelFocus';
+import { modelFootprint } from './modelFootprint';
+import { TUNING } from '../sections/headlineLayout';
 
 // ---- Assemble intro tuning ----
 const INTRO_DELAY = 0.15; // seconds before the first part moves
@@ -15,6 +17,47 @@ const INTRO_STAGGER = 0.5; // spread between the first and last part starting
 const INTRO_DUR = 1.0; // how long each part takes to fly in
 const FLY_DIST = 1.6; // start distance, as a multiple of the part's explode offset
 const INTRO_TOTAL = INTRO_DELAY + INTRO_STAGGER + INTRO_DUR;
+
+// Evenly strided vertex samples, taken once while the parts are still at their
+// base positions. Each group keeps its mesh so the headline can follow the
+// assembled model live; `base` holds the same points in the model's own space,
+// which is the final assembled pose while the parts are still flying in.
+function sampleSilhouette(root) {
+  const meshes = [];
+  root.traverse((node) => {
+    if (node.isMesh && node.geometry?.attributes?.position) meshes.push(node);
+  });
+  if (meshes.length === 0) return null;
+
+  let total = 0;
+  for (const mesh of meshes) total += mesh.geometry.attributes.position.count;
+  const stride = Math.max(1, Math.floor(total / TUNING.sampleCount));
+
+  const toLocal = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const matrix = new THREE.Matrix4();
+  const point = new THREE.Vector3();
+  const groups = [];
+  for (const mesh of meshes) {
+    const position = mesh.geometry.attributes.position;
+    matrix.multiplyMatrices(toLocal, mesh.matrixWorld);
+    const points = [];
+    const base = [];
+    for (let v = 0; v < position.count; v += stride) {
+      point.fromBufferAttribute(position, v);
+      points.push(point.x, point.y, point.z);
+      point.applyMatrix4(matrix);
+      base.push(point.x, point.y, point.z);
+    }
+    if (points.length) {
+      groups.push({
+        mesh,
+        points: new Float32Array(points),
+        base: new Float32Array(base),
+      });
+    }
+  }
+  return groups.length ? groups : null;
+}
 
 // ---- Scroll-driven motion tuning ----
 // How quickly the model follows the scroll position. Higher = tighter.
@@ -85,8 +128,60 @@ function HeadphoneModel({
   const pulse = useRef(0);
 
   // Park every part at its start position before the first paint so the
-  // assembled headphones never flash.
+  // assembled headphones never flash. The silhouette is sampled first, while
+  // everything still sits at its base position.
   useLayoutEffect(() => {
+    if (modelFootprint.object !== model || !modelFootprint.boxes) {
+      model.updateWorldMatrix(true, true);
+      const toLocal = new THREE.Matrix4().copy(model.matrixWorld).invert();
+      const head = new THREE.Box3();
+      const cupL = new THREE.Box3();
+      const cupR = new THREE.Box3();
+      const piece = new THREE.Box3();
+      const centre = new THREE.Vector3();
+      for (const id of ['headband', 'headband-cushion']) {
+        for (const mesh of partMeshes[id] ?? []) {
+          head.union(piece.setFromObject(mesh).applyMatrix4(toLocal));
+        }
+      }
+      // Both cups share a part id, so each mesh's box is sorted by which side
+      // of the model's own centre line it falls on.
+      const cupPieces = [];
+      for (const id of [
+        'earcup-shell',
+        'inner-cup',
+        'ear-cushion',
+        'slider',
+        'hinges',
+        'buttons',
+        'holes',
+      ]) {
+        for (const mesh of partMeshes[id] ?? []) {
+          cupPieces.push(piece.setFromObject(mesh).applyMatrix4(toLocal).clone());
+        }
+      }
+      const cupsAll = new THREE.Box3();
+      for (const cups of cupPieces) cupsAll.union(cups);
+      cupsAll.getCenter(centre);
+      for (const cups of cupPieces) {
+        const side = cups.getCenter(new THREE.Vector3()).x;
+        (side < centre.x ? cupL : cupR).union(cups);
+      }
+      let samples = null;
+      try {
+        samples = sampleSilhouette(model);
+      } catch (err) {
+        console.warn('[headline] silhouette sampling failed; falling back to Box3.', err);
+      }
+      if (!samples) {
+        console.warn('[headline] no usable vertices; using the projected Box3.');
+      }
+      modelFootprint.object = model;
+      modelFootprint.boxes = [head, cupL, cupR].filter((box) => !box.isEmpty());
+      modelFootprint.samples = samples;
+      modelFootprint.sampleFallback = !samples;
+    }
+
     if (!intro) return;
     items.forEach(({ obj, base }, i) => obj.position.copy(base).add(flights[i].offset));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -240,6 +335,14 @@ function HeadphoneModel({
     }
     // Runs before CameraRig (this component mounts first, same priority).
     // A positive priority would make R3F skip its own render and blank the canvas.
+
+    // ---- State for the hero headline (read-only) ----
+    // The silhouette was sampled at mount; these two values only tell the
+    // headline whether to dodge, and how far the assembly has come.
+    modelFootprint.assembled =
+      interactive && t.current < 0.02 && introT.current >= INTRO_TOTAL && !selectedId;
+    modelFootprint.assembleProgress =
+      introT.current >= INTRO_TOTAL ? 1 : introT.current / INTRO_TOTAL;
   });
 
   // Highlight: the hero's hover/selection, or the timeline's part. The scroll

@@ -1,5 +1,6 @@
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap');
 
 /* ========================================
    GLOBAL STYLES
@@ -315,12 +316,13 @@ button {
 }
 
 .hero-title {
+  --hero-track: -0.055em;
   display: flex;
   flex-direction: column;
   font-size: clamp(48px, 10.5vw, 188px);
   font-weight: 800;
   line-height: 0.95;
-  letter-spacing: -0.055em;
+  letter-spacing: var(--hero-track);
   transition: opacity 0.5s ease;
 }
 
@@ -330,6 +332,61 @@ button {
 
 .hero-line--2 {
   align-self: flex-end;
+}
+
+/* The words are separate boxes: the solver moves them with a transform, so a
+   line never wraps mid-word and the transform origin is the box corner. */
+.hero-line {
+  white-space: nowrap;
+}
+
+.hero-word {
+  position: relative;
+  display: inline-block;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.hero-word + .hero-word {
+  margin-left: 0.24em;
+}
+
+/* The intro owns every element inside the wrapper; the dodge owns the wrapper
+   above, so the two never write the same transform. Widths are pinned in px by
+   Hero.jsx, so the measured letter positions cannot reflow the neighbours. */
+.hero-word-inner {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Filled by the driver for the intro only: one absolutely positioned span per
+   letter, at its measured native position. */
+.hero-word-intro {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  line-height: inherit;
+}
+
+.hero-word.is-split .hero-word-inner {
+  visibility: hidden;
+}
+
+.hero-word-letter {
+  position: absolute;
+  top: 0;
+  display: inline-block;
+  white-space: pre;
+  line-height: inherit;
+  transform-origin: 50% 55%;
+  backface-visibility: hidden;
+  will-change: transform, opacity, filter;
+}
+
+/* Nothing is visible until the driver has solved the first layout and written
+   the initial intro states. */
+.hero:not(.is-revealed) .hero-title {
+  visibility: hidden;
 }
 
 /* Step back while the parts are spread out (class set by ModelInspector). */
@@ -345,6 +402,32 @@ button {
   z-index: 5;
   display: flex;
   gap: 15px;
+  transition: opacity 0.6s ease;
+}
+
+/* Everything but the headline waits for the intro to finish: opacity only, so
+   the reveal never slides the layout (see Hero.jsx). */
+.hero.is-intro-hidden .hero-eyebrow,
+.hero.is-intro-hidden .hero-actions,
+.hero.is-intro-hidden .nr-picker {
+  opacity: 0;
+}
+
+.hero .nr-picker {
+  transition: opacity 0.6s ease;
+}
+
+/* Reduced motion and phones skip the explode: the solved layout is simply
+   revealed with a 300ms opacity fade. */
+@media (prefers-reduced-motion: reduce), (max-width: 767px) {
+  .hero-title {
+    opacity: 0;
+    transition: opacity 300ms ease;
+  }
+
+  .hero.is-revealed .hero-title {
+    opacity: 1;
+  }
 }
 
 .outline-button,
@@ -1609,8 +1692,8 @@ button {
   }
 
   .hero-title {
+    --hero-track: -0.05em;
     font-size: 12.5vw;
-    letter-spacing: -0.05em;
   }
 
   .hero-actions {
@@ -2154,6 +2237,382 @@ button {
 
 .home-after .site-footer {
   padding-top: 96px;
+}
+
+/* ========================================
+   TUNED (the About block)
+   A serif display line over three cards. The site is greyscale, so the
+   reference's three pastel panels come through as a tint under a near-black
+   surface instead of a fill; the card lights when the pointer, the keyboard
+   or a click reaches it, and only a click leaves it open.
+======================================= */
+
+.tuned {
+  position: relative;
+  overflow: hidden;
+  padding: calc(75px + 6vh) 7vw 12vh;
+  background: #000;
+}
+
+/* The closing CTA's light, carried up into the home page: the same two
+   ellipses over black, drifting at the same unhurried pace. */
+.tuned::before {
+  content: '';
+  position: absolute;
+  inset: -10%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 80%, rgba(150, 168, 196, 0.32), transparent 52%),
+    radial-gradient(ellipse at 82% 18%, rgba(90, 96, 112, 0.4), transparent 46%),
+    #000;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tuned::before {
+    animation: closer-drift 22s ease-in-out infinite alternate;
+  }
+}
+
+.tuned-head {
+  position: relative;
+  z-index: 1;
+  max-width: 60rem;
+}
+
+.tuned-title {
+  margin: 10px 0 0;
+  font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  font-size: clamp(46px, 7.4vw, 104px);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.08;
+}
+
+.tuned-title-line {
+  display: block;
+}
+
+.tuned-title-muted {
+  color: #9aa0aa;
+}
+
+.tuned-lead {
+  max-width: 34rem;
+  margin-top: 22px;
+  color: #9aa0aa;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.tuned-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: clamp(40px, 6vh, 64px);
+  list-style: none;
+}
+
+.tuned-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #1b1d22;
+  border-radius: 20px;
+  background: rgba(8, 9, 11, 0.62);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  transition:
+    border-color 0.45s ease,
+    background-color 0.45s ease,
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The wash stays out of the way until the card is lit. */
+.tuned-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.55s ease;
+}
+
+.tuned-card[data-tint='cool']::before {
+  background: radial-gradient(120% 85% at 50% 0%, rgba(126, 160, 196, 0.16), transparent 68%);
+}
+
+.tuned-card[data-tint='warm']::before {
+  background: radial-gradient(120% 85% at 50% 0%, rgba(206, 190, 154, 0.14), transparent 68%);
+}
+
+.tuned-card[data-tint='lilac']::before {
+  background: radial-gradient(120% 85% at 50% 0%, rgba(168, 160, 208, 0.16), transparent 68%);
+}
+
+.tuned-card.is-lit {
+  border-color: #33373f;
+  background: rgba(15, 16, 19, 0.72);
+  transform: translateY(-4px);
+}
+
+.tuned-card.is-lit::before {
+  opacity: 1;
+}
+
+.tuned-card-button {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  padding: 26px 24px 28px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.tuned-card-index {
+  color: #6e7480;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transition: color 0.4s ease;
+}
+
+.tuned-card.is-lit .tuned-card-index {
+  color: #9aa0aa;
+}
+
+/* The wrapper leans toward the pointer (--tx/--ty are written by the card);
+   the svg itself is what scales when the card lights. */
+.tuned-card-icon {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 10px 0 6px;
+  color: #b9bec7;
+  transform: translate3d(calc(var(--tx, 0) * 5px), calc(var(--ty, 0) * 5px), 0);
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.4s ease;
+}
+
+.tuned-card-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: scale(1);
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tuned-card.is-lit .tuned-card-icon {
+  color: #f0f1f4;
+}
+
+.tuned-card.is-lit .tuned-card-icon svg {
+  transform: scale(1.07);
+}
+
+/* ---- the icons keep moving on their own ----
+   Every part animates around its own box, so one rule covers all three
+   drawings. A lit card moves faster; an opened one settles into its answer. */
+
+.tuned-ico-cushion,
+.tuned-ico-bar,
+.tuned-ico-fill,
+.tuned-ico-spark {
+  transform-box: fill-box;
+}
+
+.tuned-ico-cushion {
+  transform-origin: center;
+  animation: tuned-breathe 4.2s ease-in-out infinite;
+}
+
+.tuned-ico-cushion-b {
+  animation-delay: -2.1s;
+}
+
+@keyframes tuned-breathe {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+
+.tuned-ico-bar {
+  transform-origin: center;
+  animation: tuned-equalize 1.9s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.19s);
+}
+
+@keyframes tuned-equalize {
+  0%,
+  100% {
+    transform: scaleY(0.7);
+  }
+  50% {
+    transform: scaleY(1.14);
+  }
+}
+
+.tuned-ico-fill {
+  transform-origin: left center;
+  opacity: 0.5;
+  transform: scaleX(0.16);
+  animation: tuned-charge 5s ease-in-out infinite;
+}
+
+@keyframes tuned-charge {
+  0% {
+    transform: scaleX(0.16);
+  }
+  55%,
+  100% {
+    transform: scaleX(0.94);
+  }
+}
+
+.tuned-ico-spark {
+  transform-origin: center;
+  animation: tuned-twinkle 2.6s ease-in-out infinite;
+}
+
+@keyframes tuned-twinkle {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.82) rotate(0deg);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06) rotate(18deg);
+  }
+}
+
+.tuned-card.is-lit .tuned-ico-bar {
+  animation-duration: 1s;
+}
+
+.tuned-card.is-lit .tuned-ico-cushion {
+  animation-duration: 2.4s;
+}
+
+.tuned-card.is-lit .tuned-ico-fill {
+  animation-duration: 2.4s;
+}
+
+/* Open: the charge is simply full. */
+.tuned-card.is-open .tuned-ico-fill {
+  animation: none;
+  opacity: 0.7;
+  transform: scaleX(0.94);
+}
+
+.tuned-card.is-open .tuned-ico-spark {
+  animation-duration: 1.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tuned-ico-cushion,
+  .tuned-ico-bar,
+  .tuned-ico-fill,
+  .tuned-ico-spark {
+    animation: none;
+  }
+
+  .tuned-ico-fill {
+    opacity: 0.6;
+    transform: scaleX(0.94);
+  }
+
+  .tuned-card-icon {
+    transform: none;
+  }
+}
+
+.tuned-card-title {
+  color: #f2f3f5;
+  font-size: clamp(20px, 1.6vw, 23px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.tuned-card-text {
+  color: #8b8f98;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* 0fr -> 1fr animates a height nobody had to measure. */
+.tuned-card-more {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s ease;
+}
+
+.tuned-card.is-open .tuned-card-more {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.tuned-card-more-inner {
+  overflow: hidden;
+}
+
+.tuned-card-more p {
+  margin: 0 24px;
+  padding: 14px 0 20px;
+  border-top: 1px solid #1d1f25;
+  color: #6e7480;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .tuned {
+    padding: calc(75px + 6vh) 6vw 10vh;
+  }
+
+  .tuned-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+/* ========================================
+   HERO, narrow screens
+   The dodge is off below 768px (Hero.jsx), so this is the static layout: the
+   headline sits above the model, sized so no letter can end up behind it.
+======================================= */
+
+@media (max-width: 767px) {
+  .hero-title-wrap {
+    padding-top: calc(58px + 3vh);
+  }
+
+  .hero-title {
+    --hero-track: -0.04em;
+    font-size: clamp(34px, 9vw, 56px);
+  }
 }
 
 /* ========================================

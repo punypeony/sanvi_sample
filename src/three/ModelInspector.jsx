@@ -6,6 +6,7 @@ import { PARTS, PARTS_BY_ID } from './headphoneParts';
 import { COLORWAYS, DEFAULT_COLORWAY_ID } from './colorways';
 import HeadphoneModel from './HeadphoneModel';
 import CameraRig from './CameraRig';
+import HeadlineDodge from './HeadlineDodge';
 import { DarkStudio, SafeBoundary } from './Studio';
 import { HoverTip, PartCallouts, SpecPanel, TourBar, calloutCss } from './inspectorOverlays';
 import AudioRings from '../components/AudioRings';
@@ -307,6 +308,11 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
             onStart={() => setDragging(true)}
             onEnd={() => setDragging(false)}
           />
+
+          {/* Last child on purpose: its frame callback runs after the rig and
+              the controls have written this frame's camera, so the headline
+              rectangle never trails the model. */}
+          <HeadlineDodge dragging={dragging} reduceMotion={reduceMotion} />
         </Canvas>
       </div>
 

@@ -12,6 +12,11 @@ const FIT_PADDING = 0.95;
 // Lower = the part fills more of the frame.
 const FOCUS_PADDING = 1.35;
 
+// The hero's assembled default view sits slightly further back, so the headline
+// has room to wrap the model. 1 = the original framing. Explode, the exploded
+// auto-fit, the part tour and every scroll framing keep the original distance.
+const ASSEMBLED_FRAMING_SCALE = 0.92;
+
 // Closest the focus zoom is allowed to go. Small lower parts (cushions,
 // buttons, hinges, ports) would otherwise sit at the old floor and look tiny.
 // NOTE: OrbitControls' minDistance must be <= this, or the controls will
@@ -70,6 +75,9 @@ export default function CameraRig({ exploded, fitRadius, shiftPx, focus, reduceM
 
     const aspect = camera.aspect > 0.05 ? camera.aspect : 1;
     const homeDist = home.current * Math.max(1, MIN_HOME_ASPECT / aspect);
+    // Only the assembled hero view uses the wider framing (see
+    // ASSEMBLED_FRAMING_SCALE); the scroll timeline keeps homeDist untouched.
+    const heroHomeDist = homeDist / ASSEMBLED_FRAMING_SCALE;
     const fitDist = Math.max(framingDistance(camera, fitRadius, FIT_PADDING), homeDist);
 
     const partFocused =
@@ -98,7 +106,7 @@ export default function CameraRig({ exploded, fitRadius, shiftPx, focus, reduceM
       );
     } else {
       goalTarget.current.set(0, 0, 0);
-      goalDist = exploded ? fitDist : homeDist;
+      goalDist = exploded ? fitDist : heroHomeDist;
     }
     // Never aim for a distance OrbitControls will refuse, or the two fight
     // every frame (shows up as a jitter / zoom pulse).
