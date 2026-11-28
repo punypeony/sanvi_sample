@@ -17,6 +17,11 @@ const { connectDb, disconnectDb } = await import('../src/db.js');
 const { Order } = await import('../src/models/Order.js');
 const { Product } = await import('../src/models/Product.js');
 const { User } = await import('../src/models/User.js');
+const { Session } = await import('../src/models/Session.js');
+const { Cart } = await import('../src/models/Cart.js');
+const { Review } = await import('../src/models/Review.js');
+const { AuditLog } = await import('../src/models/AuditLog.js');
+const { updateUser: updateManagedUser, deleteUser: deleteManagedUser } = await import('../src/services/users.js');
 const { hashPassword } = await import('../src/utils/password.js');
 
 const app = createApp();
@@ -69,7 +74,7 @@ test('login does not reveal which part failed, and the session cookie is httpOnl
   const wrong = await signIn('customer@example.com', 'not-the-password');
   assert.equal(unknown.res.status, 401);
   assert.equal(wrong.res.status, 401);
-  assert.equal(unknown.res.body.error, wrong.res.body.error);
+  assert.deepEqual(unknown.res.body.error, wrong.res.body.error);
 
   const admin = await signIn('admin@example.com', ADMIN_PASSWORD);
   assert.equal(admin.res.status, 200);
@@ -92,7 +97,7 @@ test('a customer is rejected from the admin API', async () => {
   assert.equal(customer.res.status, 200);
   const dashboard = await customer.agent.get('/api/admin/dashboard');
   assert.equal(dashboard.status, 403);
-  assert.equal(dashboard.body.error, 'Admin access is required.');
+  assert.equal(dashboard.body.error.message, 'Admin access is required.');
 });
 
 test('every admin route rejects guests and customers', async () => {
@@ -111,7 +116,12 @@ test('every admin route rejects guests and customers', async () => {
     ['get', '/api/admin/customers'],
     ['get', '/api/admin/customers/000000000000000000000000'],
     ['patch', '/api/admin/customers/000000000000000000000000'],
-    ['post', '/api/admin/users/000000000000000000000000/role'],
+    ['get', '/api/admin/users'],
+    ['post', '/api/admin/users'],
+    ['get', '/api/admin/users/000000000000000000000000'],
+    ['patch', '/api/admin/users/000000000000000000000000'],
+    ['post', '/api/admin/users/000000000000000000000000/password'],
+    ['delete', '/api/admin/users/000000000000000000000000'],
     ['get', '/api/admin/reviews'],
     ['patch', '/api/admin/reviews/sample'],
     ['get', '/api/admin/audit'],
@@ -124,56 +134,149 @@ test('every admin route rejects guests and customers', async () => {
   for (const [method, path] of paths) {
     const res = await customer.agent[method](path);
     assert.equal(res.status, 403, `${method} ${path}`);
-    assert.equal(res.body.error, 'Admin access is required.');
+    assert.equal(res.body.error.message, 'Admin access is required.');
   }
 });
 
 test('the last admin cannot be demoted or deactivated', async () => {
   const admin = await signIn('admin@example.com', ADMIN_PASSWORD);
   const adminUser = await User.findOne({ email: 'admin@example.com' });
-  const customer = await User.findOne({ email: 'customer@example.com' });
+  const latest = await User.findById(adminUser._id).lean();
+  const base = { name: latest.name, email: latest.email, phone: latest.phone || '', role: 'customer', isActive: true, expectedUpdatedAt: latest.updatedAt.toISOString() };
+  const selfDemote = await admin.agent.patch(`/api/admin/users/${adminUser._id}`).set('x-csrf-token', admin.token).send(base);
+  assert.equal(selfDemote.status, 409);
+  const selfDeactivate = await admin.agent.patch(`/api/admin/users/${adminUser._id}`).set('x-csrf-token', admin.token).send({ ...base, role: 'admin', isActive: false });
+  assert.equal(selfDeactivate.status, 409);
+  const selfDelete = await admin.agent.delete(`/api/admin/users/${adminUser._id}`).set('x-csrf-token', admin.token).send({ email: latest.email, expectedUpdatedAt: latest.updatedAt.toISOString() });
+  assert.equal(selfDelete.status, 409);
+  const otherActor = await User.findOne({ email: 'customer@example.com' }).lean();
+  await assert.rejects(updateManagedUser({
+    id: String(adminUser._id),
+    body: { name: latest.name, email: latest.email, phone: '', role: 'customer', isActive: true, expectedUpdatedAt: latest.updatedAt.toISOString() },
+    actor: otherActor,
+  }), (error) => error.status === 409 && error.publicCode === 'LAST_ADMIN');
+  await assert.rejects(updateManagedUser({
+    id: String(adminUser._id),
+    body: { name: latest.name, email: latest.email, phone: '', role: 'admin', isActive: false, expectedUpdatedAt: latest.updatedAt.toISOString() },
+    actor: otherActor,
+  }), (error) => error.status === 409 && error.publicCode === 'LAST_ADMIN');
+  await assert.rejects(deleteManagedUser({
+    id: String(adminUser._id), body: { email: latest.email, expectedUpdatedAt: latest.updatedAt.toISOString() }, actor: otherActor,
+  }), (error) => error.status === 409 && error.publicCode === 'LAST_ADMIN');
 
-  const demote = await admin.agent
-    .post(`/api/admin/users/${adminUser._id}/role`)
-    .set('x-csrf-token', admin.token)
-    .send({ role: 'customer' });
-  assert.equal(demote.status, 409);
+  const created = await admin.agent.post('/api/admin/users').set('x-csrf-token', admin.token).send({
+    name: 'Second Admin', email: 'second.admin@gmail.com', role: 'admin', generate: true,
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.user.passwordHash, undefined);
+  assert.ok(created.body.generatedPassword);
+  const second = await signIn('second.admin@gmail.com', created.body.generatedPassword);
+  assert.equal(second.res.status, 200);
 
-  const deactivate = await admin.agent
-    .patch(`/api/admin/customers/${adminUser._id}`)
-    .set('x-csrf-token', admin.token)
-    .send({ isActive: false });
-  assert.equal(deactivate.status, 409);
-
-  const promote = await admin.agent
-    .post(`/api/admin/users/${customer._id}/role`)
-    .set('x-csrf-token', admin.token)
-    .send({ role: 'admin' });
-  assert.equal(promote.status, 200);
-
-  const demoteNow = await admin.agent
-    .post(`/api/admin/users/${adminUser._id}/role`)
-    .set('x-csrf-token', admin.token)
-    .send({ role: 'customer' });
-  assert.equal(demoteNow.status, 200);
-
-  const restoreAdmin = await admin.agent
-    .post(`/api/admin/users/${adminUser._id}/role`)
-    .set('x-csrf-token', admin.token)
-    .send({ role: 'admin' });
-  assert.equal(restoreAdmin.status, 401);
-
-  const second = await signIn('customer@example.com', CUSTOMER_PASSWORD);
-  const restore = await second.agent
-    .post(`/api/admin/users/${adminUser._id}/role`)
-    .set('x-csrf-token', second.token)
-    .send({ role: 'admin' });
+  const demoteSelfForOther = await second.agent.patch(`/api/admin/users/${adminUser._id}`).set('x-csrf-token', second.token).send(base);
+  assert.equal(demoteSelfForOther.status, 200);
+  const current = await User.findById(adminUser._id).lean();
+  const restore = await second.agent.patch(`/api/admin/users/${adminUser._id}`).set('x-csrf-token', second.token).send({
+    name: current.name, email: current.email, phone: current.phone || '', role: 'admin', isActive: true, expectedUpdatedAt: current.updatedAt.toISOString(),
+  });
   assert.equal(restore.status, 200);
-  const restoreCustomer = await second.agent
-    .post(`/api/admin/users/${customer._id}/role`)
-    .set('x-csrf-token', second.token)
-    .send({ role: 'customer' });
-  assert.equal(restoreCustomer.status, 200);
+  await User.updateOne({ _id: created.body.user.id }, { $set: { role: 'customer' } });
+});
+
+test('admin user management validates, paginates, versions, resets, and deletes safely', async () => {
+  const admin = await signIn('admin@example.com', ADMIN_PASSWORD);
+  const noCsrf = await admin.agent.post('/api/admin/users').send({
+    name: 'No CSRF', email: 'nocrsftest@gmail.com', role: 'customer', password: 'Correct-Horse-Battery-77',
+  });
+  assert.equal(noCsrf.status, 403);
+  const list = await admin.agent.get('/api/admin/users?status=active&page=1&pageSize=10&sort=name&direction=asc');
+  assert.equal(list.status, 200);
+  assert.equal(list.body.page, 1);
+  assert.ok(Array.isArray(list.body.users));
+
+  const created = await admin.agent.post('/api/admin/users').set('x-csrf-token', admin.token).send({
+    name: 'Phase Three User', email: '  Phase3.User+shop@gmail.com ', phone: '+639171234567',
+    role: 'customer', password: 'Correct-Horse-Battery-77',
+  });
+  assert.equal(created.status, 201);
+  const userId = created.body.user.id;
+  assert.equal(created.body.user.email, 'phase3.user+shop@gmail.com');
+  assert.equal(created.body.user.passwordHash, undefined);
+
+  const duplicate = await admin.agent.post('/api/admin/users').set('x-csrf-token', admin.token).send({
+    name: 'Duplicate User', email: 'phase3user@gmail.com', role: 'customer', password: 'Correct-Horse-Battery-77',
+  });
+  assert.equal(duplicate.status, 409);
+  const invalidDomain = await admin.agent.post('/api/admin/users').set('x-csrf-token', admin.token).send({
+    name: 'Invalid User', email: 'phase3.user@example.com', role: 'customer', password: 'Correct-Horse-Battery-77',
+  });
+  assert.equal(invalidDomain.status, 400);
+
+  let current = (await admin.agent.get(`/api/admin/users/${userId}`)).body.user;
+  const updated = await admin.agent.patch(`/api/admin/users/${userId}`).set('x-csrf-token', admin.token).send({
+    name: 'Phase Three User Edited', email: current.email, phone: '09171234567', role: 'customer', isActive: true,
+    expectedUpdatedAt: current.updatedAt,
+  });
+  assert.equal(updated.status, 200);
+  const stale = await admin.agent.patch(`/api/admin/users/${userId}`).set('x-csrf-token', admin.token).send({
+    name: 'Stale Edit', email: current.email, phone: '', role: 'customer', isActive: true, expectedUpdatedAt: current.updatedAt,
+  });
+  assert.equal(stale.status, 409);
+  assert.match(stale.body.error.message, /changed by someone else/);
+
+  const oldSession = await signIn(current.email, 'Correct-Horse-Battery-77');
+  assert.equal(oldSession.res.status, 200);
+  current = (await admin.agent.get(`/api/admin/users/${userId}`)).body.user;
+  const reset = await admin.agent.post(`/api/admin/users/${userId}/password`).set('x-csrf-token', admin.token).send({ expectedUpdatedAt: current.updatedAt });
+  assert.equal(reset.status, 200);
+  assert.ok(reset.body.generatedPassword);
+  assert.equal((await oldSession.agent.get('/api/auth/me')).status, 401);
+  const freshSession = await signIn(current.email, reset.body.generatedPassword);
+  assert.equal(freshSession.res.status, 200);
+
+  const snapshot = {
+    name: 'Order Name Snapshot', line1: '9 Preserved Road', city: 'Manila', region: 'NCR', postal: '1000', country: 'Philippines',
+  };
+  await Order.create({
+    orderNumber: 'PHASE3-ORDER', userId, email: current.email, phone: '+639171234567',
+    items: [{ productId: 'aurora', name: 'Snapshot Headphones', colorId: 'black', colorName: 'Black', unitPrice: 100, quantity: 1 }],
+    shippingAddress: snapshot, subtotal: 100, shipping: 0, total: 100, status: 'delivered',
+    paymentMethod: 'cod', paymentStatus: 'paid', paidAt: new Date(), idempotencyKey: 'phase3:order:1', stockCommitted: true,
+  });
+  await Review.create({ id: 'phase3-review', productId: 'aurora', userId, rating: 5, text: 'Keep this review.', status: 'approved', placeholder: false });
+  await Cart.create({ userId, lines: [{ productId: 'aurora', colorId: 'black', quantity: 1 }] });
+  current = (await admin.agent.get(`/api/admin/users/${userId}`)).body.user;
+  const softDeleted = await admin.agent.delete(`/api/admin/users/${userId}`).set('x-csrf-token', admin.token).send({ email: current.email, expectedUpdatedAt: current.updatedAt });
+  assert.equal(softDeleted.status, 200);
+  assert.equal(softDeleted.body.anonymized, true);
+  const anonymized = await User.findById(userId).lean();
+  assert.equal(anonymized.name, 'Deleted user');
+  assert.equal(anonymized.email, `deleted-${userId}@invalid.invalid`);
+  assert.ok(anonymized.deletedAt);
+  const order = await Order.findOne({ orderNumber: 'PHASE3-ORDER' }).lean();
+  assert.equal(order.shippingAddress.line1, snapshot.line1);
+  assert.equal(order.email, current.email);
+  assert.equal(await Review.countDocuments({ id: 'phase3-review', userId }), 1);
+  assert.equal(await Session.countDocuments({ userId }), 0);
+  assert.equal(await Cart.countDocuments({ userId }), 0);
+  assert.equal((await freshSession.agent.get('/api/auth/me')).status, 401);
+  assert.equal((await admin.agent.get(`/api/admin/users?status=deleted&q=Deleted`)).body.users.some((item) => item.id === userId), true);
+
+  const audit = await AuditLog.find({ target: `user:${userId}` }).lean();
+  assert.ok(audit.length >= 4);
+  assert.ok(audit.some((entry) => entry.action === 'user.create'));
+  assert.ok(audit.every((entry) => String(entry.actorId) === String(admin.res.body.id)));
+  assert.doesNotMatch(audit.map((entry) => `${entry.before} ${entry.after}`).join(' '), /passwordHash|Correct-Horse|generatedPassword/i);
+
+  const reusesAddress = await admin.agent.post('/api/admin/users').set('x-csrf-token', admin.token).send({
+    name: 'Canonical Reuse', email: 'phase3user@gmail.com', role: 'customer', password: 'Another-Valid-Password-88',
+  });
+  assert.equal(reusesAddress.status, 201);
+  const hardTarget = reusesAddress.body.user;
+  const hardDelete = await admin.agent.delete(`/api/admin/users/${hardTarget.id}`).set('x-csrf-token', admin.token).send({ email: hardTarget.email, expectedUpdatedAt: hardTarget.updatedAt });
+  assert.equal(hardDelete.status, 200);
+  assert.equal(hardDelete.body.anonymized, false);
+  assert.equal(await User.findById(hardTarget.id), null);
 });
 
 test('cancel restores committed stock and refuses an illegal status', async () => {
@@ -220,8 +323,10 @@ test('cancel restores committed stock and refuses an illegal status', async () =
     subtotal: 20,
     shipping: 12,
     total: 32,
-    status: 'paid',
-    payment: { provider: 'mock', reference: 'mock_test_1001', status: 'paid' },
+    status: 'pending',
+    phone: '+639171234567',
+    paymentMethod: 'cod',
+    paymentStatus: 'pending',
     idempotencyKey: 'test:1001',
     stockCommitted: true,
     placeholder: true,
@@ -234,8 +339,10 @@ test('cancel restores committed stock and refuses an illegal status', async () =
     subtotal: 10,
     shipping: 12,
     total: 22,
-    status: 'paid',
-    payment: { provider: 'mock', reference: 'mock_test_1002', status: 'paid' },
+    status: 'pending',
+    phone: '+639171234567',
+    paymentMethod: 'cod',
+    paymentStatus: 'pending',
     idempotencyKey: 'test:1002',
     stockCommitted: false,
     placeholder: true,
@@ -268,6 +375,24 @@ test('cancel restores committed stock and refuses an illegal status', async () =
     .set('x-csrf-token', admin.token)
     .send({ status: 'packed' });
   assert.equal(again.status, 409);
+
+  await Order.create({
+    orderNumber: 'TEST-1003', email: 'buyer@example.com', items: [item], shippingAddress: address,
+    subtotal: 20, shipping: 12, total: 32, status: 'pending', phone: '+639171234567',
+    paymentMethod: 'cod', paymentStatus: 'pending', idempotencyKey: 'test:1003', stockCommitted: false,
+  });
+  const premature = await admin.agent.patch('/api/admin/orders/TEST-1003/payment').set('x-csrf-token', admin.token).send({});
+  assert.equal(premature.status, 409);
+  for (const status of ['confirmed', 'packed', 'shipped', 'delivered']) {
+    const moved = await admin.agent.patch('/api/admin/orders/TEST-1003').set('x-csrf-token', admin.token).send({ status });
+    assert.equal(moved.status, 200);
+  }
+  const collected = await admin.agent.patch('/api/admin/orders/TEST-1003/payment').set('x-csrf-token', admin.token).send({});
+  assert.equal(collected.status, 200);
+  assert.equal(collected.body.order.paymentStatus, 'paid');
+  assert.ok(collected.body.order.paidAt);
+  const collectedAgain = await admin.agent.patch('/api/admin/orders/TEST-1003/payment').set('x-csrf-token', admin.token).send({});
+  assert.equal(collectedAgain.status, 409);
 
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',

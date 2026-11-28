@@ -9,6 +9,7 @@ import {
   productFromCatalog,
 } from './placeholders.js';
 import { catalog } from '../../../shared/catalog.js';
+import { canonicalEmail, normalizeEmail } from '../utils/gmail.js';
 
 function adminEmail() {
   return (process.env.ADMIN_EMAIL || 'admin@example.com').trim().toLowerCase();
@@ -40,7 +41,33 @@ async function ensureCollections() {
   );
   for (const model of models) {
     if (!names.has(model.collection.collectionName)) await model.createCollection();
-    await model.syncIndexes();
+  }
+}
+
+async function backfillCanonicalEmails() {
+  const users = await User.find({}).select('_id email canonicalEmail').lean();
+  const assigned = new Map();
+  for (const user of users) {
+    const canonical = canonicalEmail(user.email);
+    const existing = assigned.get(canonical);
+    if (existing && String(existing) !== String(user._id)) {
+      throw new Error(`Cannot seed: users ${existing} and ${user._id} share canonical email ${canonical}. Resolve this duplicate before migrating.`);
+    }
+    assigned.set(canonical, user._id);
+    if (user.canonicalEmail !== canonical || user.email !== normalizeEmail(user.email)) {
+      await User.updateOne({ _id: user._id }, { $set: { email: normalizeEmail(user.email), canonicalEmail: canonical } });
+    }
+  }
+}
+
+async function migrateOrdersToCod() {
+  const legacy = await Order.find({ $or: [{ paymentMethod: { $exists: false } }, { 'payment.provider': { $exists: true } }] }).lean();
+  for (const order of legacy) {
+    const status = order.status === 'paid' ? 'confirmed' : order.status === 'refunded' ? 'cancelled' : order.status;
+    await Order.updateOne(
+      { _id: order._id },
+      { $set: { paymentMethod: 'cod', paymentStatus: 'pending', paidAt: null, status }, $unset: { payment: 1 } },
+    );
   }
 }
 
@@ -89,6 +116,9 @@ export async function runSeed({ log = console.log } = {}) {
   }
 
   await ensureCollections();
+  await backfillCanonicalEmails();
+  await migrateOrdersToCod();
+  for (const model of models) await model.syncIndexes();
 
   const flagships = catalog.products.filter((item) => item.flagship);
   if (flagships.length !== 1) throw new Error('The catalog needs exactly one flagship product.');

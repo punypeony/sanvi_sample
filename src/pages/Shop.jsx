@@ -49,13 +49,16 @@ export default function Shop() {
 
   useEffect(() => {
     const clean = serializeShopQuery(query);
+    if (params.get('cart') === 'open') clean.set('cart', 'open');
     if (clean.toString() !== params.toString()) setParams(clean, { replace: true });
   }, [query, params, setParams]);
 
   const update = (patch) => {
     const next = { ...query, ...patch };
     if (!Object.prototype.hasOwnProperty.call(patch, 'page')) next.page = 1;
-    setParams(serializeShopQuery(next));
+    const search = serializeShopQuery(next);
+    if (params.get('cart') === 'open') search.set('cart', 'open');
+    setParams(search);
     setPickerId(null);
   };
 

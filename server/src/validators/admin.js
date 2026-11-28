@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { envelope } from './envelope.js';
 
 const CATEGORIES = ['headphones', 'parts', 'accessories', 'bundles'];
-const STATUSES = ['pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled', 'refunded'];
+const STATUSES = ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 const colorway = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/),
@@ -62,6 +62,11 @@ export const orderNumberSchema = envelope(
 export const orderStatusSchema = envelope(
   z.object({ status: z.enum(STATUSES) }),
   z.object({ orderNumber: z.string().min(1).max(40) }),
+);
+
+export const markPaidSchema = envelope(
+  z.object({}).strict(),
+  z.object({ orderNumber: z.string().trim().min(4).max(40) }),
 );
 
 export const orderNoteSchema = envelope(

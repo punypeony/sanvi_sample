@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { envelope } from './envelope.js';
+import { normalizePhilippinePhone } from '../../../shared/phone.js';
 
 const address = z.object({
   name: z.string().trim().min(1).max(120),
@@ -10,18 +11,20 @@ const address = z.object({
   country: z.string().trim().min(1).max(80),
 });
 
+const phone = z.string().trim().min(1).max(24).transform((value, context) => {
+  const normalized = normalizePhilippinePhone(value);
+  if (!normalized) context.addIssue({ code: 'custom', message: 'Enter a Philippine mobile number, such as 09XXXXXXXXX or +639XXXXXXXXX.' });
+  return normalized;
+});
+
 export const createSchema = envelope(z.object({
   email: z.string().trim().email().max(200),
+  phone,
+  paymentMethod: z.literal('cod'),
   lines: z.array(z.object({
     productId: z.string().trim().min(1).max(80),
     colorId: z.string().trim().min(1).max(40),
     quantity: z.number().int().min(1).max(9),
   })).min(1).max(30),
   shippingAddress: address,
-  outcome: z.enum(['success', 'decline']).optional(),
-}));
-
-export const lookupSchema = envelope(z.object({
-  orderNumber: z.string().trim().min(4).max(40),
-  email: z.string().trim().email().max(200),
 }));

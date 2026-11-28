@@ -43,13 +43,13 @@ test('the shop origin is allowed', async () => {
 test('query operators are rejected', async () => {
   const res = await request(app).get('/api/health').query({ price: { $gt: '1' } });
   assert.equal(res.status, 400);
-  assert.equal(res.body.error, 'Invalid request field');
+  assert.equal(res.body.error.message, 'Invalid request field');
 });
 
 test('unknown routes are JSON', async () => {
   const res = await request(app).get('/api/missing');
   assert.equal(res.status, 404);
-  assert.deepEqual(res.body, { error: 'Not found' });
+  assert.deepEqual(res.body, { error: { code: 'NOT_FOUND', message: 'Not found' } });
 });
 
 test('auth routes use the stricter limit', async () => {
@@ -59,7 +59,7 @@ test('auth routes use the stricter limit', async () => {
   assert.equal(first.status, 403);
   assert.equal(second.status, 403);
   assert.equal(third.status, 429);
-  assert.equal(third.body.error, 'Too many requests');
+  assert.equal(third.body.error.message, 'Too many requests');
 });
 
 test('zod rejects an invalid body', async () => {
@@ -74,7 +74,7 @@ test('zod rejects an invalid body', async () => {
 
   const bad = await request(probe).post('/echo').send({ name: '' });
   assert.equal(bad.status, 400);
-  assert.equal(bad.body.error, 'Invalid request');
+  assert.equal(bad.body.error.message, 'Invalid request');
 
   const good = await request(probe).post('/echo').send({ name: 'Noir' });
   assert.equal(good.status, 200);
@@ -97,6 +97,6 @@ test('production errors omit the stack', () => {
   errorHandler(new Error('boom'), {}, res, () => {});
   process.env.NODE_ENV = 'test';
   assert.equal(sent.status, 500);
-  assert.equal(sent.body.error, 'Internal error');
+  assert.equal(sent.body.error.message, 'Internal error');
   assert.equal(sent.body.stack, undefined);
 });

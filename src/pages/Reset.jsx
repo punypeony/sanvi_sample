@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../api/client';
+import { AuthCard } from '../components/AuthCard';
 import PageReady from './PageReady';
 
 export default function Reset() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const token = params.get('token') || '';
+  const location = useLocation();
+  const token = location.state?.resetToken || params.get('token') || '';
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -25,7 +27,7 @@ export default function Reset() {
         method: 'POST',
         body: JSON.stringify({ token, password }),
       });
-      navigate('/login', { replace: true });
+      navigate('/?auth=signin', { replace: true, state: location.state });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -34,11 +36,12 @@ export default function Reset() {
   }
 
   return (
-    <article className="route-page">
-      <p className="route-kicker">Account</p>
-      <h1>Choose a new password</h1>
+    <article className="route-page auth-page">
+      <AuthCard>
+        <p className="route-kicker">Account</p>
+        <h1>Choose a new password</h1>
       {token ? (
-        <form className="checkout-form" onSubmit={onSubmit}>
+        <form className="checkout-form auth-form" onSubmit={onSubmit}>
           {error ? <p className="form-alert" role="alert">{error}</p> : null}
           <label>
             New password
@@ -48,14 +51,17 @@ export default function Reset() {
             Confirm password
             <input name="confirm" type="password" autoComplete="new-password" minLength={12} required />
           </label>
-          <button type="submit" className="route-button" disabled={pending}>
-            {pending ? 'Saving' : 'Save password'}
+          <button type="submit" className="route-button" disabled={pending} aria-busy={pending}>
+            {pending ? <><span className="button-spinner" aria-hidden="true" /> Saving</> : 'Save password'}
           </button>
         </form>
       ) : (
         <p className="route-lead">This reset link is missing its token.</p>
       )}
-      <p><Link to="/forgot">Request a new link</Link></p>
+        <nav className="auth-links auth-links--single" aria-label="Password reset options">
+          <Link to="/forgot">Request a new link</Link>
+        </nav>
+      </AuthCard>
       <PageReady title="Choose a new password — SANVI Audio" description="Set a new SANVI Audio password." />
     </article>
   );

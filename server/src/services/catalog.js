@@ -23,6 +23,7 @@ export function toPublicProduct(doc) {
       name: color.name,
       price: color.price,
       stock: color.stock,
+      stockCount: color.stockCount,
     })),
   };
 }

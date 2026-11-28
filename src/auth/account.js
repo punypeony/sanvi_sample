@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { adoptUser, releaseUser } from '../cart/useCart';
+import { COLORWAYS_BY_ID, DEFAULT_COLORWAY_ID } from '../three/colorways';
+
+const COLOR_STORAGE_KEY = 'noir-color';
 
 export function useAccount() {
   return useQuery({
@@ -30,10 +34,22 @@ export function useAccountSync() {
 }
 
 export function useSignOut() {
-  const client = useQueryClient();
+  const location = useLocation();
   return async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    let colorId = DEFAULT_COLORWAY_ID;
+    try {
+      const fromUrl = location.pathname.startsWith('/shop') ? null : new URLSearchParams(location.search).get('color');
+      const saved = window.localStorage.getItem(COLOR_STORAGE_KEY);
+      if (fromUrl && COLORWAYS_BY_ID[fromUrl]) colorId = fromUrl;
+      else if (saved && COLORWAYS_BY_ID[saved]) colorId = saved;
+    } catch {
+      // Use the default color when browser storage is unavailable.
+    }
+    const params = new URLSearchParams({ color: colorId, auth: 'signin' });
     releaseUser();
-    client.setQueryData(['account'], null);
+    // A full navigation avoids RequireUser racing the sign-out and redirecting
+    // back to /account?auth=signin before the router processes the home route.
+    window.location.replace(`/?${params.toString()}`);
   };
 }

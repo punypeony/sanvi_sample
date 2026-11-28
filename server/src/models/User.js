@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { canonicalEmail } from '../utils/gmail.js';
 
 const addressSchema = new mongoose.Schema(
   {
@@ -22,11 +23,15 @@ const userSchema = new mongoose.Schema(
       trim: true,
       match: /.+@.+\..+/,
     },
+    canonicalEmail: { type: String, trim: true, lowercase: true, unique: true, sparse: true },
     passwordHash: { type: String, required: true, select: false },
     name: { type: String, required: true, maxlength: 120 },
+    phone: { type: String, trim: true, maxlength: 24, default: '' },
     role: { type: String, required: true, enum: ['customer', 'admin'], default: 'customer' },
     addresses: { type: [addressSchema], default: [] },
     isActive: { type: Boolean, required: true, default: true },
+    deletedAt: { type: Date, default: null, index: true },
+    lastSignInAt: { type: Date, default: null },
     placeholder: { type: Boolean, required: true, default: false },
     // Password reset. The raw token is emailed (logged, until a provider exists).
     // Only the hash is stored, and it expires.
@@ -35,5 +40,10 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+userSchema.pre('validate', function setCanonicalEmail() {
+  if (this.email) this.email = this.email.trim().toLowerCase();
+  this.canonicalEmail = canonicalEmail(this.email);
+});
 
 export const User = mongoose.model('User', userSchema);

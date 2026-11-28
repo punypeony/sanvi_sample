@@ -20,10 +20,9 @@ export default function OrderView({ order }) {
       <p>Subtotal ${order.subtotal}</p>
       <p>Shipping ${order.shipping}</p>
       <p>Total ${order.total}</p>
-      <p>
-        Payment {order.payment.provider} · {order.payment.status}
-        {order.payment.reference ? ` · ${order.payment.reference}` : ''}
-      </p>
+      <p>Payment: Cash on Delivery (pay on arrival)</p>
+      <p>{order.paymentStatus === 'paid' ? `Cash collected: $${order.total}` : `Amount due at delivery: $${order.total}`}</p>
+      {order.phone ? <p>Delivery phone: {order.phone}</p> : null}
       {order.shippingAddress ? (
         <p>
           {order.shippingAddress.name}, {order.shippingAddress.line1}, {order.shippingAddress.city}, {order.shippingAddress.region} {order.shippingAddress.postal}, {order.shippingAddress.country}

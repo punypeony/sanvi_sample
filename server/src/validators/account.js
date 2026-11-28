@@ -15,8 +15,6 @@ export const profileSchema = envelope(z.object({
   addresses: z.array(address).max(5),
 }));
 
-export const emptyBody = envelope(z.object({}).strict());
-
 export const orderNumberSchema = envelope(
   z.object({}).optional(),
   z.object({ orderNumber: z.string().trim().min(4).max(40) }),

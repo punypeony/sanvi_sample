@@ -10,7 +10,7 @@ function limiter(max, skip) {
     validate: { trustProxy: false, xForwardedForHeader: false },
     skip,
     handler: (req, res) => {
-      res.status(429).json({ error: 'Too many requests' });
+      res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
     },
   });
 }

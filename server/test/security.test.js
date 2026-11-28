@@ -16,6 +16,8 @@ const app = createApp();
 
 const checkout = {
   email: 'buyer@example.com',
+  phone: '09 1712 34567',
+  paymentMethod: 'cod',
   lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }],
   shippingAddress: {
     name: 'Buyer',
@@ -40,7 +42,7 @@ test('helmet sets the baseline response headers', async () => {
 test('a checkout without the CSRF header is rejected', async () => {
   const res = await request(app).post('/api/orders').send(checkout);
   assert.equal(res.status, 403);
-  assert.equal(res.body.error, 'Missing or invalid CSRF token.');
+  assert.equal(res.body.error.message, 'Missing or invalid CSRF token.');
 });
 
 test('checkout refuses a missing idempotency key before it prices the cart', async () => {
@@ -52,5 +54,5 @@ test('checkout refuses a missing idempotency key before it prices the cart', asy
     .set('x-csrf-token', csrf.body.token)
     .send(checkout);
   assert.equal(res.status, 400);
-  assert.equal(res.body.error, 'Missing idempotency key.');
+  assert.equal(res.body.error.message, 'Missing idempotency key.');
 });

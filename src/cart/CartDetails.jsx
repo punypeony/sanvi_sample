@@ -1,22 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import ProductImage from '../components/ProductImage';
 import { swatchColor } from '../shop/swatches';
 import {
   FREE_SHIPPING_AT,
   QTY_CAP,
   describeLine,
+  setLineQuantity,
   summarize,
   useCart,
+  useCartSyncStatus,
 } from './useCart';
 
-const PROMO_MAX = 24;
-
-function CartLine({ line, onQuantity, onRemove }) {
+function CartLine({ line, disabled, isAdded, onRemove, onChangeDone, onError }) {
   const view = describeLine(line);
   const label = `${view.name}, ${view.colorName}`;
+  const unavailable = !view.available || view.stockCount === 0;
+  const overStock = view.stockCount !== null && line.quantity > view.stockCount;
+  const stockMessage = unavailable
+    ? 'No longer available'
+    : overStock
+      ? `Only ${view.stockCount} left`
+      : view.stockCount > 0 && view.stockCount <= 2
+        ? `Only ${view.stockCount} left`
+        : '';
+
+  const change = async (quantity) => {
+    try {
+      await setLineQuantity(line.productId, line.colorId, quantity);
+      onChangeDone(`Cart updated: ${quantity} ${quantity === 1 ? 'item' : 'items'} for ${view.name}, ${view.colorName}.`);
+    } catch (error) {
+      onError(error.message || 'Could not update this quantity. Your previous quantity has been restored.');
+    }
+  };
 
   return (
-    <li className="cart-line">
+    <li className={`cart-line${isAdded ? ' is-added' : ''}${unavailable || overStock ? ' has-stock-issue' : ''}`}>
       <ProductImage name={view.name} image={view.image} category={view.category} decorative />
       <div className="cart-line-copy">
         <p className="cart-line-name">{view.name}</p>
@@ -24,106 +43,80 @@ function CartLine({ line, onQuantity, onRemove }) {
           <span className="product-swatch" style={{ background: swatchColor(line.colorId) }} />
           {view.colorName}
         </p>
-        <div className="buy-stepper">
+        <p className="cart-line-unit">${view.unit} each</p>
+        {stockMessage ? <p className={`cart-stock${unavailable || overStock ? ' is-warning' : ''}`} role="status">{stockMessage}</p> : null}
+        {isAdded ? <p className="cart-added" role="status">Added to cart</p> : null}
+        <div className="buy-stepper cart-stepper" aria-label={`Quantity for ${label}`}>
           <button
             type="button"
             aria-label={`Decrease quantity of ${label}`}
-            disabled={line.quantity <= 1}
-            onClick={() => onQuantity(line, line.quantity - 1)}
+            disabled={disabled || unavailable || line.quantity <= 1}
+            onClick={() => change(line.quantity - 1)}
           >
             −
           </button>
-          <span className="buy-qty">{line.quantity}</span>
+          <span className="buy-qty" aria-live="off">{line.quantity}</span>
           <button
             type="button"
             aria-label={`Increase quantity of ${label}`}
-            disabled={line.quantity >= QTY_CAP}
-            onClick={() => onQuantity(line, line.quantity + 1)}
+            disabled={disabled || unavailable || line.quantity >= QTY_CAP}
+            onClick={() => change(line.quantity + 1)}
           >
             +
           </button>
         </div>
-        <button type="button" className="cart-remove" onClick={() => onRemove(line)}>
+        <button type="button" className="cart-remove" disabled={disabled} onClick={onRemove}>
           Remove <span className="sr-only">{label}</span>
         </button>
       </div>
-      <p className="cart-line-price">${view.total}</p>
+      <div className="cart-line-amounts">
+        <span>Line total</span>
+        <strong>${view.total}</strong>
+      </div>
     </li>
   );
 }
 
 export function CartTotals({ lines }) {
   const { subtotal, shipping, total } = summarize(lines);
-  const free = shipping === 0;
+  const remaining = Math.max(0, FREE_SHIPPING_AT - subtotal);
+  const progress = Math.min(100, (subtotal / FREE_SHIPPING_AT) * 100);
 
   return (
-    <dl className="cart-totals">
-      <div>
-        <dt>Subtotal</dt>
-        <dd>${subtotal}</dd>
-      </div>
-      <div>
-        <dt>Shipping</dt>
-        <dd>
-          ${shipping}
-          <span className="cart-placeholder">
-            {free
-              ? ` Placeholder, free over $${FREE_SHIPPING_AT}.`
-              : ' Placeholder estimate.'}
-          </span>
-        </dd>
-      </div>
-      <div className="cart-total">
-        <dt>Total</dt>
-        <dd>${total}</dd>
-      </div>
-    </dl>
+    <>
+      {remaining > 0 ? (
+        <div className="free-shipping" aria-label={`$${remaining} more for free shipping`}>
+          <p>Add ${remaining} more for free shipping</p>
+          <div className="free-shipping-track" role="progressbar" aria-label="Free shipping progress" aria-valuemin="0" aria-valuemax={FREE_SHIPPING_AT} aria-valuenow={subtotal}>
+            <span style={{ transform: `scaleX(${progress / 100})` }} />
+          </div>
+        </div>
+      ) : null}
+      <dl className="cart-totals">
+        <div><dt>Subtotal</dt><dd>${subtotal}</dd></div>
+        <div><dt>Shipping</dt><dd>{shipping === 0 ? 'Free' : `$${shipping}`}</dd></div>
+        <div className="cart-total"><dt>Total</dt><dd>${total}</dd></div>
+      </dl>
+    </>
   );
 }
 
-function CartPromo() {
-  const [code, setCode] = useState('');
+export default function CartDetails({ onRetry, onRetryInventory, notice, inventory }) {
+  const { lines, lastAddedLine, removeLine } = useCart();
+  const sync = useCartSyncStatus();
   const [note, setNote] = useState('');
+  const [expiredAddAt, setExpiredAddAt] = useState(0);
 
-  const apply = (event) => {
-    event.preventDefault();
-    setNote(
-      code.trim()
-        ? 'Promo codes are a placeholder. Nothing was discounted.'
-        : 'Enter a code. Promo codes are a placeholder.',
-    );
-  };
+  useEffect(() => {
+    if (!lastAddedLine) return undefined;
+    const delay = Math.max(0, 2400 - (Date.now() - lastAddedLine.at));
+    const timer = window.setTimeout(() => setExpiredAddAt(lastAddedLine.at), delay);
+    return () => clearTimeout(timer);
+  }, [lastAddedLine]);
 
-  return (
-    <form className="cart-promo" onSubmit={apply}>
-      <label>
-        <span className="sr-only">Promo code</span>
-        <input
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          placeholder="Promo code"
-          autoComplete="off"
-          maxLength={PROMO_MAX}
-        />
-      </label>
-      <button type="submit">Apply</button>
-      <p className="cart-note" aria-live="polite">
-        {note}
-      </p>
-    </form>
-  );
-}
-
-export default function CartDetails({ variant = 'drawer' }) {
-  const { lines, setLineQuantity, removeLine } = useCart();
-  const [note, setNote] = useState('');
-
-  const change = (line, quantity) => {
-    const view = describeLine(line);
-    const next = Math.min(QTY_CAP, Math.max(1, quantity));
-    setLineQuantity(line.productId, line.colorId, next);
-    setNote(`${view.name}, ${view.colorName}, quantity ${next}.`);
-  };
+  const addedKey = lastAddedLine && lastAddedLine.at > expiredAddAt
+    ? lastAddedLine.key
+    : '';
 
   const remove = (line) => {
     const view = describeLine(line);
@@ -131,30 +124,45 @@ export default function CartDetails({ variant = 'drawer' }) {
     setNote(`Removed ${view.name}, ${view.colorName}.`);
   };
 
+  const blocked = sync.pending;
+  const hasStockIssue = lines.some((line) => {
+    const view = describeLine(line);
+    return !view.available || view.stockCount !== null && line.quantity > view.stockCount;
+  });
+
   return (
-    <div className={`cart-details cart-details--${variant}`}>
+    <div className="cart-details">
       {lines.length === 0 ? (
-        <p>Your cart is empty.</p>
+        <div className="cart-empty">
+          {notice ? <p className="cart-empty-notice" role="status">{notice}</p> : null}
+          <p>Your cart is empty. Find something you love and it will show up here.</p>
+          <Link to="/shop" className="route-button">Browse the shop</Link>
+        </div>
       ) : (
         <>
+          {inventory?.isFetching ? <p className="cart-inventory-state" role="status">Checking current availability…</p> : null}
+          {sync.pending ? <p className="cart-inventory-state" role="status">Saving your cart…</p> : null}
           <ul className="cart-lines">
             {lines.map((line) => (
               <CartLine
                 key={`${line.productId}:${line.colorId}`}
                 line={line}
-                onQuantity={change}
-                onRemove={remove}
+                disabled={blocked}
+                isAdded={addedKey === `${line.productId}:${line.colorId}`}
+                onRemove={() => remove(line)}
+                onChangeDone={setNote}
+                onError={setNote}
               />
             ))}
           </ul>
           <CartTotals lines={lines} />
-          <p className="cart-fine">Shipping is a placeholder. Nothing is charged on this page.</p>
-          <CartPromo />
+          {inventory?.isError ? <div className="cart-sync-error" role="alert"><p>Stock availability could not be refreshed.</p><button type="button" className="cart-secondary-button" onClick={onRetryInventory}>Retry availability check</button></div> : null}
+          {sync.error ? <div className="cart-sync-error" role="alert"><p>{sync.error.message || 'Your cart could not be synced. Your saved cart is still here.'}</p><button type="button" className="cart-secondary-button" onClick={onRetry}>Retry sync</button></div> : null}
+          <p className="cart-fine">Taxes and final shipping are confirmed at checkout. You pay cash on delivery.</p>
+          {hasStockIssue ? <p className="cart-stock-summary" role="status">Resolve unavailable quantities before checkout.</p> : null}
         </>
       )}
-      <p className="cart-note" aria-live="polite">
-        {note}
-      </p>
+      {note ? <p className="cart-note" role="status">{note}</p> : null}
     </div>
   );
 }

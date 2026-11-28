@@ -1,15 +1,17 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router';
-import { useAccountSync } from './auth/account';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router';
+import { useAccount, useAccountSync } from './auth/account';
 import RequireUser from './auth/RequireUser';
 import { isStoryPath } from './data/products';
 import { useCatalogCache } from './data/useCatalog';
 import { COLORWAYS_BY_ID, DEFAULT_COLORWAY_ID } from './three/colorways';
 import ShopSkeleton from './shop/ShopSkeleton';
 import Navbar from './sections/Navbar';
+import AuthModal from './components/AuthModal';
 import { ScrollTrigger } from './scroll/gsap';
 import { useSmoothScroll } from './scroll/useSmoothScroll';
 import { useRouteScroll } from './scroll/useRouteScroll';
+import { setCartOpen, useCartOpen } from './cart/useCart';
 import './App.css';
 
 const Stage = lazy(() => import('./stage/Stage'));
@@ -17,12 +19,7 @@ const AdminApp = lazy(() => import('./admin/AdminApp'));
 const Home = lazy(() => import('./pages/Home'));
 const Shop = lazy(() => import('./pages/Shop'));
 const Product = lazy(() => import('./pages/Product'));
-const Cart = lazy(() => import('./pages/Cart'));
 const Checkout = lazy(() => import('./pages/Checkout'));
-const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
-const Forgot = lazy(() => import('./pages/Forgot'));
-const Reset = lazy(() => import('./pages/Reset'));
 const Account = lazy(() => import('./pages/Account'));
 const OrderStatus = lazy(() => import('./pages/OrderStatus'));
 const NotFound = lazy(() => import('./pages/NotFound'));
@@ -47,6 +44,7 @@ function readInitialColor() {
 function RouteFallback() {
   const { pathname } = useLocation();
   if (pathname === '/shop') return <ShopSkeleton />;
+  if (pathname === '/checkout') return <article className="route-page"><p className="route-kicker">Checkout</p><h1>Preparing checkout</h1><p className="route-lead" role="status">Loading your saved cart and Cash on Delivery form…</p></article>;
   return <p className="sr-only">Loading</p>;
 }
 
@@ -60,14 +58,60 @@ function AccountSync() {
   return null;
 }
 
+function LegacyCartRedirect() {
+  const location = useLocation();
+  return <Navigate to={{ pathname: '/', search: '?cart=open' }} replace state={location.state} />;
+}
+
+function AdminEntry() {
+  const account = useAccount();
+  const location = useLocation();
+  if (location.pathname === '/admin/login') return <Navigate to="/admin" replace />;
+  if (account.isPending) return <p className="admin-boot" role="status">Checking your account…</p>;
+  if (!account.data) {
+    return <Navigate to="/?auth=signin" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
+  }
+  return <AdminApp />;
+}
+
 function Shell() {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const [params, setParams] = useSearchParams();
+  const cartOpen = useCartOpen();
+  const cartParamOpen = params.get('cart') === 'open';
+  const cartStateReady = useRef(false);
+  const lastCartParam = useRef(cartParamOpen);
+  const lastDrawerState = useRef(cartOpen);
   const [colorId, setColorId] = useState(readInitialColor);
   const story = isStoryPath(pathname);
 
   useSmoothScroll();
   useRouteScroll(pathname);
+
+  useEffect(() => {
+    const urlChanged = cartParamOpen !== lastCartParam.current;
+    const drawerChanged = cartOpen !== lastDrawerState.current;
+    lastCartParam.current = cartParamOpen;
+    lastDrawerState.current = cartOpen;
+
+    if (!cartStateReady.current) {
+      cartStateReady.current = true;
+      if (cartParamOpen !== cartOpen) setCartOpen(cartParamOpen);
+      return;
+    }
+
+    if (urlChanged) {
+      if (cartOpen !== cartParamOpen) setCartOpen(cartParamOpen);
+      return;
+    }
+
+    if (!drawerChanged) return;
+    const next = new URLSearchParams(params);
+    if (cartOpen) next.set('cart', 'open');
+    else next.delete('cart');
+    if (next.toString() !== params.toString()) setParams(next, { replace: !cartOpen });
+  }, [cartOpen, cartParamOpen, params, setParams]);
 
   useEffect(() => {
     document.fonts?.ready.then(() => ScrollTrigger.refresh());
@@ -88,9 +132,9 @@ function Shell() {
     if (params.get('color') === colorId) return undefined;
     const next = new URLSearchParams(params);
     next.set('color', colorId);
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: location.state });
     return undefined;
-  }, [story, colorId, params, setParams]);
+  }, [story, colorId, params, setParams, location.state]);
 
   return (
     <>
@@ -100,6 +144,7 @@ function Shell() {
         Skip to content
       </a>
       <Navbar />
+      <AuthModal />
       <p id="route-announcer" className="sr-only" aria-live="polite" />
       {story && (
         <Suspense fallback={null}>
@@ -122,7 +167,7 @@ export default function App() {
         path="admin/*"
         element={(
           <Suspense fallback={<p className="admin-boot">Loading admin</p>}>
-            <AdminApp />
+            <AdminEntry />
           </Suspense>
         )}
       />
@@ -130,12 +175,15 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="shop" element={<Shop />} />
         <Route path="products/:slug" element={<Product />} />
-        <Route path="cart" element={<Cart />} />
+        <Route path="cart" element={<LegacyCartRedirect />} />
         <Route path="checkout" element={<Checkout />} />
-        <Route path="login" element={<Login />} />
-        <Route path="register" element={<Register />} />
-        <Route path="forgot" element={<Forgot />} />
-        <Route path="reset" element={<Reset />} />
+        <Route path="login" element={<LegacyAuth view="signin" />} />
+        <Route path="signin" element={<LegacyAuth view="signin" />} />
+        <Route path="register" element={<LegacyAuth view="register" />} />
+        <Route path="forgot" element={<LegacyAuth view="forgot" />} />
+        <Route path="forgot-password" element={<LegacyAuth view="forgot" />} />
+        <Route path="reset" element={<LegacyAuth view="reset" />} />
+        <Route path="reset-password" element={<LegacyAuth view="reset" />} />
         <Route path="account" element={<RequireUser><Account /></RequireUser>} />
         <Route path="orders" element={<OrderStatus />} />
         <Route path="orders/:orderNumber" element={<OrderStatus />} />
@@ -143,4 +191,13 @@ export default function App() {
       </Route>
     </Routes>
   );
+}
+
+function LegacyAuth({ view }) {
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  const resetToken = query.get('token');
+  query.delete('token');
+  query.set('auth', view);
+  return <Navigate to={`/?${query.toString()}`} replace state={resetToken ? { resetToken } : location.state} />;
 }

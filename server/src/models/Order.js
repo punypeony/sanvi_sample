@@ -27,20 +27,12 @@ const shippingAddressSchema = new mongoose.Schema(
   { _id: false },
 );
 
-const paymentSchema = new mongoose.Schema(
-  {
-    provider: { type: String, required: true },
-    reference: { type: String, required: true },
-    status: { type: String, required: true, enum: ['pending', 'paid', 'failed', 'refunded'] },
-  },
-  { _id: false },
-);
-
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: { type: String, required: true, unique: true },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     email: { type: String, required: true, lowercase: true, trim: true, index: true },
+    phone: { type: String, trim: true, maxlength: 24 },
     items: { type: [itemSchema], required: true },
     shippingAddress: { type: shippingAddressSchema, required: true },
     subtotal: { type: Number, required: true, min: 0 },
@@ -49,11 +41,13 @@ const orderSchema = new mongoose.Schema(
     status: {
       type: String,
       required: true,
-      enum: ['pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled', 'refunded'],
+      enum: ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'],
     },
-    payment: { type: paymentSchema, required: true },
+    paymentMethod: { type: String, required: true, enum: ['cod'], default: 'cod' },
+    paymentStatus: { type: String, required: true, enum: ['pending', 'paid'], default: 'pending' },
+    paidAt: { type: Date, default: null },
     idempotencyKey: { type: String, required: true, unique: true },
-    // True after checkout reserves stock. Cancel and refund put it back once.
+    // True after checkout reserves stock. Cancelling before shipment puts it back once.
     stockCommitted: { type: Boolean, required: true, default: false },
     notes: {
       type: [

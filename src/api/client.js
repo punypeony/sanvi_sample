@@ -3,11 +3,29 @@
 
 let csrfToken = '';
 
+function friendlyError(data, status) {
+  const error = data?.error;
+  const code = error && typeof error === 'object' ? error.code : '';
+  const messages = {
+    UNAUTHENTICATED: 'Please sign in to continue.',
+    FORBIDDEN: 'You do not have permission to do that.',
+    NOT_FOUND: 'That page or item could not be found.',
+    RATE_LIMITED: 'Too many attempts, try again in a few minutes',
+    INTERNAL_ERROR: 'Something went wrong. Please try again.',
+  };
+  if (code === 'DUPLICATE_GMAIL') return 'An account with this Gmail already exists';
+  if (messages[code]) return messages[code];
+  if (code === 'VALIDATION_ERROR') return error.message || 'Check the information and try again.';
+  if (code === 'CONFLICT') return error.message || 'This change conflicts with the current account state.';
+  return (error && typeof error === 'object' ? error.message : error)
+    || (status >= 500 ? 'Something went wrong. Please try again.' : 'Request failed.');
+}
+
 async function readToken() {
   const response = await fetch('/api/auth/csrf', { credentials: 'include' });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.token) {
-    const error = new Error(data.error || 'The session check failed.');
+    const error = new Error(friendlyError(data, response.status) || 'The session check failed.');
     error.status = response.status;
     throw error;
   }
@@ -28,12 +46,13 @@ export async function api(path, options = {}, retry = true) {
 
   const response = await fetch(path, { ...options, method, headers, credentials: 'include' });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 403 && retry && /csrf/i.test(data.error || '')) {
+  if (response.status === 403 && retry && /csrf/i.test(data.error?.message || data.error || '')) {
     csrfToken = '';
     return api(path, options, false);
   }
   if (!response.ok) {
-    const error = new Error(data.error || 'Request failed.');
+    const error = new Error(friendlyError(data, response.status));
+    error.code = data.error?.code;
     error.status = response.status;
     error.data = data;
     throw error;

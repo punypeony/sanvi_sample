@@ -9,7 +9,7 @@ export function useCatalogCache() {
     staleTime: 30_000,
     queryFn: async () => {
       const data = await api('/api/products?limit=48');
-      rememberProducts(data.products);
+      rememberProducts(data.products, { complete: true });
       return data.products.length;
     },
   });

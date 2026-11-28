@@ -15,9 +15,39 @@ import {
   setCustomerRole,
   setOrderStatus,
   updateProduct,
+  collectOrderPayment,
 } from '../services/admin.js';
 import { listAdminReviews, setReviewStatus } from '../services/reviews.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { createUser as createManagedUser, deleteUser as deleteManagedUser, getUser as getManagedUser, listUsers as listManagedUsers, resetUserPassword as resetManagedUserPassword, updateUser as updateManagedUser } from '../services/users.js';
+
+export const showUsers = asyncHandler(async (req, res) => {
+  res.json(await listManagedUsers(req.validated.query));
+});
+
+export const showUser = asyncHandler(async (req, res) => {
+  res.json(await getManagedUser(req.validated.params.id));
+});
+
+export const createUser = asyncHandler(async (req, res) => {
+  res.status(201).json(await createManagedUser(req.validated.body, req.user._id));
+});
+
+export const updateUser = asyncHandler(async (req, res) => {
+  res.json(await updateManagedUser({ id: req.validated.params.id, body: req.validated.body, actor: req.user }));
+});
+
+export const resetUserPassword = asyncHandler(async (req, res) => {
+  res.json(await resetManagedUserPassword({
+    id: req.validated.params.id,
+    expectedUpdatedAt: req.validated.body.expectedUpdatedAt,
+    actorId: req.user._id,
+  }));
+});
+
+export const deleteUser = asyncHandler(async (req, res) => {
+  res.json(await deleteManagedUser({ id: req.validated.params.id, body: req.validated.body, actor: req.user }));
+});
 
 export const showDashboard = asyncHandler(async (_req, res) => {
   res.json(await dashboard());
@@ -69,6 +99,10 @@ export const showOrder = asyncHandler(async (req, res) => {
 
 export const updateOrder = asyncHandler(async (req, res) => {
   res.json(await setOrderStatus(req.params.orderNumber, req.validated.body.status, req.user));
+});
+
+export const updateOrderPayment = asyncHandler(async (req, res) => {
+  res.json(await collectOrderPayment(req.validated.params.orderNumber, req.user));
 });
 
 export const createNote = asyncHandler(async (req, res) => {

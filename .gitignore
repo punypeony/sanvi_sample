@@ -12,7 +12,7 @@ dist
 
 # Admin image uploads. The storage seam writes here in development.
 server/uploads
-
+artifacts
 # Secrets. .env.example is the documented template.
 .env
 .env.*

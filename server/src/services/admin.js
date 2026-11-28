@@ -10,11 +10,10 @@ import { removeImage, saveImage } from '../providers/storage.js';
 import { escapeRegex } from '../utils/regex.js';
 import { publicUser } from './auth.js';
 import { recordAudit } from './audit.js';
-import { changeOrderStatus, TRANSITIONS } from './orderStatus.js';
+import { changeOrderStatus, markOrderPaid, TRANSITIONS } from './orderStatus.js';
 
 const LOW_STOCK_AT = 5;
-const OPEN_STATUSES = ['paid', 'packed', 'shipped', 'delivered'];
-const STATUSES = ['pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled', 'refunded'];
+const STATUSES = ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 function knownUserId(id) {
   if (mongoose.isValidObjectId(id)) return;
@@ -70,7 +69,7 @@ export async function dashboard() {
   let revenue = 0;
   for (const order of orders) {
     byStatus[order.status] = (byStatus[order.status] || 0) + 1;
-    if (OPEN_STATUSES.includes(order.status)) revenue += order.total;
+    if (order.paymentStatus === 'paid') revenue += order.total;
   }
   const lowStock = [];
   for (const product of products) {
@@ -248,6 +247,11 @@ export async function getOrder(orderNumber) {
 
 export async function setOrderStatus(orderNumber, status, actor) {
   const order = await changeOrderStatus(orderNumber, status, actor);
+  return { order, transitions: TRANSITIONS[order.status] || [] };
+}
+
+export async function collectOrderPayment(orderNumber, actor) {
+  const order = await markOrderPaid(orderNumber, actor);
   return { order, transitions: TRANSITIONS[order.status] || [] };
 }
 

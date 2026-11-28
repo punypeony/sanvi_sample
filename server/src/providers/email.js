@@ -11,5 +11,5 @@ export function sendPasswordReset({ email, token }) {
 }
 
 export function sendOrderConfirmation(order) {
-  console.info(`[email] TODO: send this with a real email provider. Order ${order.orderNumber} confirmation queued`);
+  console.info(`[email] TODO: send this with a real email provider. Order ${order.orderNumber} confirmation queued. Payment: Cash on Delivery (pay on arrival). Amount due: $${order.total}.`);
 }

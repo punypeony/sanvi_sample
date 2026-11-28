@@ -3,8 +3,8 @@ import { Session } from '../models/Session.js';
 import { User } from '../models/User.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { sendPasswordReset } from '../providers/email.js';
-import { countGuestOrders } from './orders.js';
 import { hashToken, newToken, SESSION_MS } from '../utils/session.js';
+import { canonicalEmail, normalizeEmail } from '../utils/gmail.js';
 
 const RESET_MS = 30 * 60 * 1000;
 let dummyHash = '';
@@ -23,8 +23,13 @@ export function publicUser(user) {
     id: String(user._id),
     email: user.email,
     name: user.name,
+    phone: user.phone || '',
     role: user.role,
     isActive: user.isActive,
+    deletedAt: user.deletedAt || null,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+    lastSignInAt: user.lastSignInAt || null,
     addresses: (user.addresses || []).map((item) => ({
       label: item.label,
       line1: item.line1,
@@ -37,10 +42,7 @@ export function publicUser(user) {
 }
 
 export async function presentUser(user) {
-  return {
-    ...publicUser(user),
-    guestOrderCount: await countGuestOrders(user.email),
-  };
+  return publicUser(user);
 }
 
 export async function openSession(user) {
@@ -56,9 +58,11 @@ export async function openSession(user) {
 export async function login({ email, password }) {
   const user = await User.findOne({ email: email.toLowerCase() }).select('+passwordHash');
   const matches = await passwordMatches(user, password);
-  if (!user || !user.isActive || !matches) {
+  if (!user || !user.isActive || user.deletedAt || !matches) {
     throw new HttpError(401, 'Email or password is wrong.');
   }
+  user.lastSignInAt = new Date();
+  await user.save();
   return user;
 }
 
@@ -67,11 +71,14 @@ export async function logout(sessionDoc) {
 }
 
 export async function register({ name, email, password }) {
-  const existing = await User.findOne({ email: email.toLowerCase() });
-  if (existing) throw new HttpError(409, 'An account with that email already exists.');
+  const normalizedEmail = normalizeEmail(email);
+  const uniqueEmail = canonicalEmail(normalizedEmail);
+  const existing = await User.findOne({ canonicalEmail: uniqueEmail });
+  if (existing) throw new HttpError(409, 'An account with this Gmail already exists', undefined, 'DUPLICATE_GMAIL');
   try {
     return await User.create({
-      email,
+      email: normalizedEmail,
+      canonicalEmail: uniqueEmail,
       name,
       passwordHash: await hashPassword(password),
       role: 'customer',
@@ -80,7 +87,7 @@ export async function register({ name, email, password }) {
     });
   } catch (error) {
     if (error?.code === 11000 || error?.cause?.code === 11000) {
-      throw new HttpError(409, 'An account with that email already exists.');
+      throw new HttpError(409, 'An account with this Gmail already exists', undefined, 'DUPLICATE_GMAIL');
     }
     throw error;
   }
@@ -101,7 +108,7 @@ export async function changePassword({ userId, sessionId, current, next }) {
 }
 
 export async function requestPasswordReset(email) {
-  const normalized = email.toLowerCase();
+  const normalized = normalizeEmail(email);
   const user = await User.findOne({ email: normalized, isActive: true });
   if (!user) return;
   const token = newToken();

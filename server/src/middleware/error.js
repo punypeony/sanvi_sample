@@ -1,5 +1,5 @@
 export function notFound(req, res) {
-  res.status(404).json({ error: 'Not found' });
+  res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found' } });
 }
 
 export function errorHandler(err, req, res, next) {
@@ -9,10 +9,13 @@ export function errorHandler(err, req, res, next) {
   }
 
   const status = err.status || err.statusCode || 500;
+  const codes = { 400: 'VALIDATION_ERROR', 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT', 422: 'VALIDATION_ERROR', 429: 'RATE_LIMITED' };
   const body = {
-    error: status >= 500 ? 'Internal error' : err.message || 'Request failed',
+    error: {
+      code: err.publicCode || codes[status] || 'INTERNAL_ERROR',
+      message: status >= 500 ? 'Internal error' : err.message || 'Request failed',
+    },
   };
-  if (err.details) body.details = err.details;
-  if (process.env.NODE_ENV !== 'production' && status >= 500 && err.stack) body.stack = err.stack;
+  if (err.details) body.error.fields = err.details;
   res.status(status).json(body);
 }

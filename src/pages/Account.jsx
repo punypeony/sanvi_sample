@@ -1,18 +1,22 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+﻿import { useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { SurfaceCard } from '../components/AuthCard';
 import { useAccount, useSignOut } from '../auth/account';
 import PageReady from './PageReady';
 
 export default function Account() {
   const account = useAccount();
+  const location = useLocation();
   const signOut = useSignOut();
   const client = useQueryClient();
   const user = account.data;
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(location.state?.notice || '');
   const [pending, setPending] = useState(false);
+  const [editingAddress, setEditingAddress] = useState(null);
+  const initials = user?.name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 
   const orders = useQuery({
     queryKey: ['my-orders', user?.id],
@@ -42,7 +46,11 @@ export default function Account() {
       postal: String(data.get('postal') || ''),
       country: String(data.get('country') || ''),
     };
-    await save({ name: user.name, addresses: [...user.addresses, next] }, 'Address saved.');
+    const addresses = editingAddress == null
+      ? [...user.addresses, next]
+      : user.addresses.map((item, index) => index === editingAddress ? next : item);
+    await save({ name: user.name, addresses }, editingAddress == null ? 'Address saved.' : 'Address updated.');
+    setEditingAddress(null);
     event.currentTarget.reset();
   }
 
@@ -91,60 +99,47 @@ export default function Account() {
     }
   }
 
-  async function attach() {
-    setError('');
-    setPending(true);
-    try {
-      await api('/api/account/orders/attach', { method: 'POST', body: JSON.stringify({}) });
-      await client.invalidateQueries({ queryKey: ['account'] });
-      await client.invalidateQueries({ queryKey: ['my-orders'] });
-      setNotice('Guest orders are now on this account.');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
-    <article className="route-page">
-      <p className="route-kicker">Account</p>
-      <h1>{user.name}</h1>
-      <p className="route-lead">{user.email}</p>
-      {error ? <p className="form-alert" role="alert">{error}</p> : null}
-      {notice ? <p role="status">{notice}</p> : null}
-      {user.guestOrderCount > 0 ? (
-        <p>
-          {user.guestOrderCount} guest {user.guestOrderCount === 1 ? 'order was' : 'orders were'} placed with this email.
-          {' '}
-          <button type="button" className="route-button" onClick={attach} disabled={pending}>Attach them</button>
-        </p>
-      ) : null}
-
-      <section className="product-section" aria-labelledby="profile-title">
-        <h2 id="profile-title">Profile</h2>
-        <form className="checkout-form" onSubmit={saveProfile}>
+    <article className="route-page account-page">
+      <header className="account-header">
+        <div className="account-avatar" aria-hidden="true">{initials}</div>
+        <div><p className="route-kicker">Account</p><h1>{user.name}</h1><p className="route-lead">{user.email}</p></div>
+      </header>
+      {error ? <p className="form-alert account-alert" role="alert">{error}</p> : null}
+      {notice ? <p className="account-notice" role="status">{notice}</p> : null}
+      <div className="account-layout">
+        <aside className="account-sidebar">
+          <nav aria-label="Account sections"><a href="#profile">Profile</a><a href="#addresses">Addresses</a><a href="#orders">Orders</a><a href="#password">Password</a></nav>
+          <button type="button" className="button-secondary account-signout" onClick={signOut}>Sign out</button>
+        </aside>
+        <div className="account-content">
+      <SurfaceCard id="profile" className="account-section" aria-labelledby="profile-title">
+        <div className="account-section-heading"><h2 id="profile-title">Profile</h2></div>
+        <form className="checkout-form auth-form" onSubmit={saveProfile}>
           <label>
             Name
             <input name="name" defaultValue={user.name} required />
           </label>
           <button type="submit" className="route-button" disabled={pending}>Save name</button>
         </form>
-      </section>
+      </SurfaceCard>
 
-      <section className="product-section" aria-labelledby="address-title">
-        <h2 id="address-title">Addresses</h2>
-        <ul className="account-orders">
-          {user.addresses.length === 0 ? <li>No saved addresses yet.</li> : null}
+      <SurfaceCard id="addresses" className="account-section" aria-labelledby="address-title">
+        <div className="account-section-heading"><h2 id="address-title">Addresses</h2></div>
+        {user.addresses.length === 0 ? <div className="account-empty"><p>No saved addresses yet.</p><p>Add an address to keep your delivery details together.</p><a className="button-secondary" href="#add-address">Add your first address</a></div> : null}
+        <ul className="account-addresses">
           {user.addresses.map((item, index) => (
-            <li key={`${item.label}-${item.line1}`}>
-              <p>{item.label}</p>
-              <p>{item.line1}, {item.city}, {item.region} {item.postal}, {item.country}</p>
-              <button type="button" onClick={() => removeAddress(index)} disabled={pending}>Remove</button>
+            <li className="saved-address-card" key={`${item.label}-${item.line1}`}>
+              <div><h3>{item.label}</h3><p>{item.line1}, {item.city}, {item.region} {item.postal}, {item.country}</p></div>
+              <div className="saved-address-actions">
+                <button type="button" className="button-secondary" onClick={() => { setEditingAddress(index); document.getElementById('add-address')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }} disabled={pending}>Edit</button>
+                <button type="button" className="button-secondary" onClick={() => removeAddress(index)} disabled={pending}>Remove</button>
+              </div>
             </li>
           ))}
         </ul>
-        <form className="checkout-form" onSubmit={addAddress}>
+        <div id="add-address" className="address-add-card"><h3>{editingAddress == null ? 'Add address' : 'Edit address'}</h3>
+        <form key={editingAddress ?? 'new'} className="checkout-form auth-form" onSubmit={addAddress}>
           {[
             ['label', 'Label', 'Home'],
             ['line1', 'Address', ''],
@@ -155,18 +150,32 @@ export default function Account() {
           ].map(([name, label, value]) => (
             <label key={name}>
               {label}
-              <input name={name} defaultValue={value} required />
+              <input name={name} defaultValue={editingAddress == null ? value : user.addresses[editingAddress]?.[name] || ''} required />
             </label>
           ))}
           <button type="submit" className="route-button" disabled={pending || user.addresses.length >= 5}>
-            Add address
+            {editingAddress == null ? 'Add address' : 'Save address'}
           </button>
+          {editingAddress != null ? <button type="button" className="button-secondary" onClick={() => setEditingAddress(null)}>Cancel edit</button> : null}
         </form>
-      </section>
+        </div>
+      </SurfaceCard>
 
-      <section className="product-section" aria-labelledby="password-title">
-        <h2 id="password-title">Password</h2>
-        <form className="checkout-form" onSubmit={changePassword}>
+      <SurfaceCard id="orders" className="account-section" aria-labelledby="orders-title">
+        <div className="account-section-heading"><h2 id="orders-title">Orders</h2></div>
+        {orders.isPending ? <div className="account-loading" role="status">Loading orders<span /></div> : null}
+        {orders.isError ? <p className="form-alert" role="alert">{orders.error.message}</p> : null}
+        {orders.data && orders.data.orders.length === 0 ? <div className="account-empty"><p>No orders yet.</p><p>Your orders will appear here after checkout.</p><Link className="button-secondary" to="/shop">Browse the shop</Link></div> : null}
+        <ul className="account-orders">
+          {orders.data?.orders.map((item) => (
+            <li key={item.orderNumber}><Link to={`/orders/${item.orderNumber}`}><span><strong>{item.orderNumber}</strong><span className={`status-badge status-${item.status}`}>{item.status}</span></span><span className="account-order-total">${item.total}</span></Link></li>
+          ))}
+        </ul>
+      </SurfaceCard>
+
+      <SurfaceCard id="password" className="account-section" aria-labelledby="password-title">
+        <div className="account-section-heading"><h2 id="password-title">Password</h2></div>
+        <form className="checkout-form auth-form" onSubmit={changePassword}>
           <label>
             Current password
             <input name="current" type="password" autoComplete="current-password" required />
@@ -181,29 +190,10 @@ export default function Account() {
           </label>
           <button type="submit" className="route-button" disabled={pending}>Change password</button>
         </form>
-      </section>
-
-      <section className="product-section" aria-labelledby="orders-title">
-        <h2 id="orders-title">Orders</h2>
-        {orders.isPending ? <p>Loading orders.</p> : null}
-        {orders.isError ? <p className="form-alert" role="alert">{orders.error.message}</p> : null}
-        <ul className="account-orders">
-          {(orders.data?.orders || []).map((item) => (
-            <li key={item.orderNumber}>
-              <Link to={`/orders/${item.orderNumber}`}>
-                {item.orderNumber} · {item.status} · ${item.total}
-              </Link>
-            </li>
-          ))}
-          {orders.data && orders.data.orders.length === 0 ? <li>No orders yet.</li> : null}
-        </ul>
-      </section>
-
-      <p>
-        <button type="button" className="route-button" onClick={signOut}>Sign out</button>
-      </p>
-      <p><Link to="/orders">Look up a guest order</Link></p>
-      <PageReady title="Account — SANVI Audio" description="Your SANVI Audio profile, addresses, and orders." />
+      </SurfaceCard>
+        </div>
+      </div>
+      <PageReady title="Account â€” SANVI Audio" description="Your SANVI Audio profile, addresses, and orders." />
     </article>
   );
 }

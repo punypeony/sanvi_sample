@@ -16,10 +16,11 @@ function setMeta(content) {
 // Runs after the page's sections exist, so ScrollTrigger measures the new
 // tree rather than the one that just unmounted. Focus moves to the h1 on
 // every visit after the first, which is what a route change should do.
-export default function PageReady({ title, description }) {
+export default function PageReady({ title, description, modal = false }) {
   useLayoutEffect(() => {
     document.title = title;
     setMeta(description);
+    if (modal || document.querySelector('[role="dialog"]')) return undefined;
     ScrollTrigger.refresh();
 
     const h1 = document.querySelector('#main h1');
@@ -37,7 +38,7 @@ export default function PageReady({ title, description }) {
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, [title, description]);
+  }, [title, description, modal]);
 
   return null;
 }

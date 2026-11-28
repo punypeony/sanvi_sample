@@ -14,7 +14,7 @@ const { connectDb, disconnectDb } = await import('../src/db.js');
 const { runSeed } = await import('../src/seed/run.js');
 const { AuditLog, Order, Product, Review, User } = await import('../src/models/index.js');
 
-const STATUSES = ['pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled', 'refunded'];
+const STATUSES = ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 before(async () => {
   await connectDb();
@@ -52,7 +52,7 @@ test('seed writes the placeholder catalog once', async () => {
   assert.equal(await Review.countDocuments({ status: 'rejected' }), 1);
 
   for (const status of STATUSES) {
-    assert.equal(await Order.countDocuments({ status }), 1, status);
+    assert.ok(await Order.countDocuments({ status }) >= 1, status);
   }
 
   const customer = await User.findOne({ email: 'customer@example.com' }).select('+passwordHash');
@@ -61,10 +61,11 @@ test('seed writes the placeholder catalog once', async () => {
   assert.equal(owned.items[0].unitPrice, 399);
   assert.equal(owned.shipping, 0);
   assert.equal(owned.total, 399);
-  assert.deepEqual(Object.keys(owned.payment).sort(), ['provider', 'reference', 'status']);
-  assert.equal(owned.payment.provider, 'mock');
+  assert.equal(owned.paymentMethod, 'cod');
+  assert.equal(owned.paymentStatus, 'pending');
+  assert.equal(owned.phone, '+639171234567');
+  assert.equal(Order.schema.path('payment'), undefined);
   assert.equal(Order.schema.path('cardNumber'), undefined);
-  assert.equal(Order.schema.path('payment.cardNumber'), undefined);
 
   const guest = await Order.findOne({ orderNumber: 'NOIR-1004' }).lean();
   assert.equal(guest.userId ?? null, null);
@@ -93,6 +94,7 @@ test('a second seed keeps passwords, stock, and order status', async () => {
     { $set: { 'colorways.$.stockCount': 3, tagline: 'changed' } },
   );
   await Order.updateOne({ orderNumber: 'NOIR-1005' }, { $set: { status: 'delivered' } });
+  await User.updateOne({ email: 'customer@example.com' }, { $unset: { canonicalEmail: 1 } });
 
   const messages = [];
   const result = await runSeed({ log: (line) => messages.push(line) });
@@ -108,11 +110,12 @@ test('a second seed keeps passwords, stock, and order status', async () => {
   assert.equal(noir.colorways.find((item) => item.id === 'noir').stockCount, 3);
   assert.equal(noir.colorways.find((item) => item.id === 'ivory').stockCount, 0);
 
-  const pending = await Order.findOne({ orderNumber: 'NOIR-1005' }).lean();
-  assert.equal(pending.status, 'delivered');
+  const updated = await Order.findOne({ orderNumber: 'NOIR-1005' }).lean();
+  assert.equal(updated.status, 'delivered');
   assert.equal(await Product.countDocuments(), 8);
   assert.equal(await Review.countDocuments(), 12);
   assert.equal(await Order.countDocuments(), 7);
   assert.equal(await User.countDocuments(), 14);
+  assert.equal((await User.findOne({ email: 'customer@example.com' }).lean()).canonicalEmail, 'customer@example.com');
   assert.equal(await AuditLog.countDocuments(), 1);
 });

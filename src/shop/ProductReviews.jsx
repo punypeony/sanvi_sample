@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useAccount } from '../auth/account';
 
 export default function ProductReviews({ product }) {
+  const location = useLocation();
   const account = useAccount();
   const client = useQueryClient();
   const [error, setError] = useState('');
@@ -93,7 +94,7 @@ export default function ProductReviews({ product }) {
           </button>
         </form>
       ) : (
-        <p><Link to="/login">Sign in to review this product</Link></p>
+        <p><Link to={{ pathname: location.pathname, search: '?auth=signin', hash: location.hash }} state={{ from: `${location.pathname}${location.search}${location.hash}` }}>Sign in to review this product</Link></p>
       )}
     </section>
   );

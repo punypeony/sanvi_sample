@@ -5,7 +5,7 @@ import PageReady from '../pages/PageReady';
 import { money } from './format';
 import { Banner, ErrorText } from './ui';
 
-const STATUSES = ['', 'pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled', 'refunded'];
+const STATUSES = ['', 'pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 export default function Orders({ orderNumber }) {
   if (orderNumber) return <OrderDetail orderNumber={orderNumber} />;
@@ -85,6 +85,7 @@ function OrderDetail({ orderNumber }) {
   const [transitions, setTransitions] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [paying, setPaying] = useState(false);
 
   function apply(data) {
     setOrder(data.order);
@@ -114,11 +115,20 @@ function OrderDetail({ orderNumber }) {
         body: JSON.stringify({ status }),
       });
       apply(data);
-      const restored = status === 'cancelled' || status === 'refunded';
+      const restored = status === 'cancelled';
       setNotice(restored ? 'Status updated. Reserved stock was put back when this order had reserved it.' : `Marked ${status}.`);
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  async function markPaid() {
+    setError(''); setNotice(''); setPaying(true);
+    try {
+      apply(await api(`/api/admin/orders/${orderNumber}/payment`, { method: 'PATCH', body: JSON.stringify({}) }));
+      setNotice('Cash collection recorded.');
+    } catch (err) { setError(err.message); }
+    finally { setPaying(false); }
   }
 
   async function addNote(event) {
@@ -157,6 +167,11 @@ function OrderDetail({ orderNumber }) {
           </button>
         ))}
       </div>
+      {order.status === 'delivered' && order.paymentStatus === 'pending' ? (
+        <button type="button" onClick={markPaid} disabled={paying} aria-busy={paying}>
+          {paying ? 'Recording collection…' : 'Mark as paid (cash collected)'}
+        </button>
+      ) : null}
       <h2>Items</h2>
       <ul className="admin-list">
         {order.items.map((item) => (
@@ -173,7 +188,8 @@ function OrderDetail({ orderNumber }) {
         {order.shippingAddress.city}, {order.shippingAddress.region} {order.shippingAddress.postal}<br />
         {order.shippingAddress.country}
       </p>
-      <p className="admin-meta">Payment {order.payment.provider} · {order.payment.reference} · {order.payment.status}</p>
+      <p className="admin-meta">Payment: Cash on Delivery · {order.paymentStatus === 'paid' ? `Paid${order.paidAt ? ` on ${new Date(order.paidAt).toLocaleString()}` : ''}` : 'Pending collection'}</p>
+      <p className="admin-meta">Phone {order.phone || 'Not recorded'}</p>
       <h2>Internal notes</h2>
       <ul className="admin-list">
         {(order.notes || []).map((note, index) => (

@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { envelope } from './envelope.js';
+import { GMAIL_MESSAGE, gmailEmailIssue, normalizeEmail } from '../utils/gmail.js';
+
+const gmailSchema = z.string().max(254).transform(normalizeEmail).superRefine((email, context) => {
+  const issue = gmailEmailIssue(email);
+  if (issue) context.addIssue({ code: z.ZodIssueCode.custom, message: issue === GMAIL_MESSAGE ? GMAIL_MESSAGE : issue });
+});
 
 export const loginSchema = envelope(z.object({
   email: z.string().trim().email().max(200),
@@ -8,7 +14,7 @@ export const loginSchema = envelope(z.object({
 
 export const registerSchema = envelope(z.object({
   name: z.string().trim().min(1).max(120),
-  email: z.string().trim().email().max(200),
+  email: gmailSchema,
   password: z.string().min(12).max(200),
 }));
 
@@ -18,7 +24,9 @@ export const passwordSchema = envelope(z.object({
 }));
 
 export const emailSchema = envelope(z.object({
-  email: z.string().trim().email().max(200),
+  // The form gives Gmail-only feedback, but this endpoint stays generic and
+  // identical for known and unknown conventional email addresses.
+  email: z.string().trim().email().max(254).transform(normalizeEmail),
 }));
 
 export const resetSchema = envelope(z.object({

@@ -32,7 +32,7 @@ Open `/admin` and sign in with the admin email and the password the seed printed
 
 A customer who signs in there is turned away. The API answers 403. The session cookie is httpOnly. State-changing requests send the CSRF token from `GET /api/auth/csrf`.
 
-Cancelling or refunding an order puts stock back only when that order had reserved it. The seeded orders did not reserve stock. Low stock on the dashboard means a colorway count of 5 or less. Product photos upload to `server/uploads` (JPEG, PNG, or WebP, up to 2 MB). The session lasts 7 days.
+Cancelling an order before shipment puts stock back only when that order had reserved it. There is no refund flow because the store does not collect online payments. Low stock on the dashboard means a colorway count of 5 or less. Product photos upload to `server/uploads` (JPEG, PNG, or WebP, up to 2 MB). The session lasts 7 days.
 
 ## Accounts, shop, and checkout
 
@@ -40,13 +40,19 @@ Sign in at `/login`, or create an account at `/register`. The password needs 12 
 
 Forgot password always answers the same way. When the email is registered, the API process logs a reset link. That log is the stand-in for a real email provider.
 
-A guest can open an order at `/orders` with the order number and the checkout email. Registering with that email offers to attach those orders to the new account.
+Order history is available to the signed-in account that placed an order. Guest orders can be viewed on the confirmation screen only; guest order lookup and guest-order attachment have been removed. New accounts and admin-created accounts require a Gmail address. Gmail dots and `+tags` are ignored for uniqueness. Login still accepts the seeded `example.com` accounts.
 
 The shop, standard product pages, and checkout read the API. The flagship story (`/` and `/products/noir`) still uses the local catalogue so the 3D page does not wait on the network. Cart lines stay in the browser for a guest. Signing in merges them with the saved cart and keeps the larger quantity when both sides have the same item.
 
-Place order sends no card number. The API prices the cart from the database, reserves stock, and refuses a second order with the same idempotency key. In development, the checkout page can simulate a declined payment, which reserves nothing. Shipping is $12 until the subtotal reaches $50. A confirmation line is written to the API log.
+Checkout offers Cash on Delivery only. The phone number must be a Philippine mobile number (`09XXXXXXXXX` or `+639XXXXXXXXX`); the API stores it normalized as `+639...`. The API prices the cart from the database, reserves stock, and refuses a second order with the same idempotency key. Orders remain unpaid until an admin marks a delivered order as cash collected. Shipping remains $12 until the subtotal reaches $50. The console email log says that payment is due on arrival.
 
-The seams for later are `server/src/providers/payment.js` (Stripe), `server/src/providers/email.js` (a real provider), and `server/src/providers/storage.js` (S3 or Cloudinary). Order pricing, stock, and the charge decision stay in `server/src/services/orders.js`.
+The seams are `server/src/providers/payment.js` (a later real provider), `server/src/providers/email.js` (a real provider), and `server/src/providers/storage.js` (S3 or Cloudinary). Order pricing and stock reservation stay server-side in `server/src/services/orders.js`.
+
+## Admin user management
+
+Open `/admin/users` to search and paginate users, filter by role and active/deactivated/deleted status, and sort by creation date, name, or last order. The query string preserves list filters and page. User details include profile fields, saved addresses, orders, reviews, and audit history. Admins can create users, update profile and access, and issue a generated one-time password. Password resets invalidate the user's existing sessions.
+
+Deletion requires typing the user's email. Users with orders are anonymized while their order snapshots and reviews remain; accounts without orders are hard-deleted. Both paths clear saved carts and sessions. An admin cannot change their own role or deactivate/delete their own account, and the last active admin cannot be demoted, deactivated, or deleted. Concurrent edits use `updatedAt` and return a conflict instead of overwriting newer changes.
 
 ## Environment
 
@@ -73,9 +79,9 @@ Public and account:
 - `GET /api/health`
 - `GET /api/auth/csrf`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
 - `POST /api/auth/register`, `POST /api/auth/password`, `POST /api/auth/forgot`, `POST /api/auth/reset`
-- `PATCH /api/account`, `GET /api/account/orders`, `POST /api/account/orders/attach`, `GET /api/account/orders/:orderNumber`
+- `PATCH /api/account`, `GET /api/account/orders`, `GET /api/account/orders/:orderNumber`
 - `GET /api/products`, `GET /api/products/:slug`, `GET /api/products/:slug/reviews`, `POST /api/products/:slug/reviews`
-- `POST /api/orders`, `POST /api/orders/lookup`
+- `POST /api/orders`
 - `GET /api/cart`, `PUT /api/cart`, `POST /api/cart/merge`
 - `GET /api/uploads/:file`
 
@@ -85,13 +91,14 @@ Admin, all behind the admin role. Posts, patches, and deletes also require the C
 - `GET /api/admin/products`, `GET /api/admin/products/:id`, `POST /api/admin/products`, `PATCH /api/admin/products/:id`
 - `POST /api/admin/products/:id/images`, `DELETE /api/admin/products/:id/images/:imageId`
 - `GET /api/admin/orders`, `GET /api/admin/orders/:orderNumber`, `PATCH /api/admin/orders/:orderNumber`, `POST /api/admin/orders/:orderNumber/notes`
-- `GET /api/admin/customers`, `GET /api/admin/customers/:id`, `PATCH /api/admin/customers/:id`, `POST /api/admin/users/:id/role`
+- `GET /api/admin/users` (supports `q`, `role`, `status`, `sort`, `direction`, `page`, and `pageSize`), `POST /api/admin/users`
+- `GET /api/admin/users/:id`, `PATCH /api/admin/users/:id`, `DELETE /api/admin/users/:id`, `POST /api/admin/users/:id/password`
 - `GET /api/admin/reviews`, `PATCH /api/admin/reviews/:id`
 - `GET /api/admin/audit`
 
 ## Security
 
-Checked on 21 Nov 2026. The suite is `npm test`.
+The suite is `npm test`.
 
 - Helmet is on. Responses send `nosniff`, a frame policy, a referrer policy, and a content security policy. `X-Powered-By` is removed.
 - The session cookie `noir.sid` is httpOnly, `SameSite=Lax`, and `Secure` only when `NODE_ENV` is production. The CSRF cookie is readable by the page so the double-submit header can be set.
@@ -103,12 +110,20 @@ Checked on 21 Nov 2026. The suite is `npm test`.
 - Access logs are the request line only. The email seam logs a reset link and an order number, and it does not log the address.
 - `npm audit` on 21 Nov 2026: the API has one high finding, zod 3.25.76 (`GHSA-mrhx-c7xc-m3w5`). The fix is zod 4, which is a breaking upgrade, so this tree stays on zod 3. The shop has four moderate findings, all under the dev-only `@gltf-transform/cli` model tool (`glob` / `minimatch`). `npm audit fix --force` was not run.
 
-The suite covers the auth flow, a customer calling an admin route (403), a client price that the order ignores, two orders racing for the last unit, an idempotency-key replay, and a refusal to demote or deactivate the last admin.
+The suite covers Gmail canonicalization and duplicate handling, generic example.com login, COD validation and lifecycle, inventory and idempotency, protected admin routes, user CRUD and both deletion paths, stale edits, session invalidation, last-admin/self guardrails, and audit redaction.
+
+## Known limitations
+
+- Gmail validation checks address format and canonical uniqueness only; there is no ownership verification.
+- Cash on Delivery has no online payment processor. Collection is recorded manually after delivery.
+- Password reset links and order confirmations are logged by the API instead of being sent through a real email provider.
+- Shipping uses the placeholder $12 / free over $50 rule and is not connected to a carrier quote.
+- Product images use local storage and need a durable object store for a multi-instance deployment.
 
 ## Before going live
 
 - Change the placeholder admin password, and the placeholder customer password if that account stays.
-- Replace `server/src/providers/payment.js` with a real provider. The mock must not charge cards in production.
+- Decide whether to integrate a payment provider or keep Cash on Delivery. No live card payment is implemented.
 - Replace `server/src/providers/email.js` so reset links and receipts are delivered, not printed.
 - Serve the site and the API over HTTPS, and set `NODE_ENV=production` so the session cookie is `Secure`.
 - Put Mongo on a hosted cluster, restrict its network, and take backups.

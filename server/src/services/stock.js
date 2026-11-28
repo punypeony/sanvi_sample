@@ -51,7 +51,11 @@ export async function reserveLines(lines) {
         pipeline(line, -1),
         { returnDocument: 'after', updatePipeline: true },
       );
-      if (!updated) throw new HttpError(409, `${line.name} in ${line.colorName} is out of stock.`);
+      if (!updated) {
+        const latest = await Product.findOne({ id: line.productId }).lean();
+        const available = latest?.colorways.find((item) => item.id === line.colorId)?.stockCount ?? 0;
+        throw new HttpError(409, `${line.name} in ${line.colorName}: only ${available} available.`);
+      }
       reserved.push(line);
     }
   } catch (error) {

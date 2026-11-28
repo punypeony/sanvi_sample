@@ -2,21 +2,24 @@ import { Router } from 'express';
 import {
   create,
   createNote,
+  createUser,
+  deleteUser,
   deleteImage,
   showAudit,
-  showCustomer,
-  showCustomers,
   showDashboard,
   showOrder,
   showOrders,
   showProduct,
   showProducts,
   showReviews,
+  showUser,
+  showUsers,
   update,
-  updateCustomer,
   updateOrder,
+  updateOrderPayment,
+  updateUser,
+  resetUserPassword,
   updateReview,
-  updateRole,
   uploadImage,
 } from '../controllers/admin.js';
 import { requireAdmin, requireCsrfForWrites } from '../middleware/auth.js';
@@ -24,17 +27,16 @@ import { imageUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
 import { adminListSchema, moderateSchema } from '../validators/reviews.js';
 import {
-  activeSchema,
   createProductSchema,
-  customerQuerySchema,
   orderListSchema,
   orderNoteSchema,
   orderNumberSchema,
+  markPaidSchema,
   orderStatusSchema,
   productIdSchema,
-  roleSchema,
   updateProductSchema,
 } from '../validators/admin.js';
+import { createUserSchema, deleteUserSchema, resetUserPasswordSchema, updateUserSchema, userIdSchema, usersListSchema } from '../validators/users.js';
 
 const router = Router();
 
@@ -51,11 +53,14 @@ router.delete('/products/:id/images/:imageId', deleteImage);
 router.get('/orders', validate(orderListSchema), showOrders);
 router.get('/orders/:orderNumber', validate(orderNumberSchema), showOrder);
 router.patch('/orders/:orderNumber', validate(orderStatusSchema), updateOrder);
+router.patch('/orders/:orderNumber/payment', validate(markPaidSchema), updateOrderPayment);
 router.post('/orders/:orderNumber/notes', validate(orderNoteSchema), createNote);
-router.get('/customers', validate(customerQuerySchema), showCustomers);
-router.get('/customers/:id', showCustomer);
-router.patch('/customers/:id', validate(activeSchema), updateCustomer);
-router.post('/users/:id/role', validate(roleSchema), updateRole);
+router.get('/users', validate(usersListSchema), showUsers);
+router.post('/users', validate(createUserSchema), createUser);
+router.get('/users/:id', validate(userIdSchema), showUser);
+router.patch('/users/:id', validate(updateUserSchema), updateUser);
+router.post('/users/:id/password', validate(resetUserPasswordSchema), resetUserPassword);
+router.delete('/users/:id', validate(deleteUserSchema), deleteUser);
 router.get('/reviews', validate(adminListSchema), showReviews);
 router.patch('/reviews/:id', validate(moderateSchema), updateReview);
 router.get('/audit', showAudit);

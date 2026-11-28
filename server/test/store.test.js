@@ -111,27 +111,50 @@ after(async () => {
   await disconnectDb();
 });
 
-test('register ignores a requested role, and login stays generic', async () => {
+test('register requires Gmail, canonicalizes uniqueness, and login stays generic', async () => {
   const session = await agent();
   const created = await session.client
     .post('/api/auth/register')
     .set('x-csrf-token', session.token)
     .send({
       name: 'New Buyer',
-      email: 'new.buyer@example.com',
+      email: '  New.Buyer@gmail.com  ',
       password: 'register-password-1',
       role: 'admin',
     });
   assert.equal(created.status, 201);
   assert.equal(created.body.role, 'customer');
-  assert.equal(created.body.guestOrderCount, 0);
   assert.equal(Object.hasOwn(created.body, 'passwordHash'), false);
+  const stored = await User.findById(created.body.id).lean();
+  assert.equal(stored.email, 'new.buyer@gmail.com');
+  assert.equal(stored.canonicalEmail, 'newbuyer@gmail.com');
+
+  const collision = await session.client
+    .post('/api/auth/register')
+    .set('x-csrf-token', session.token)
+    .send({ name: 'Collision', email: 'newbuyer+shop@gmail.com', password: 'register-password-2' });
+  assert.equal(collision.status, 409);
+  assert.equal(collision.body.error.message, 'An account with this Gmail already exists');
+
+  const nonGmail = await session.client
+    .post('/api/auth/register')
+    .set('x-csrf-token', session.token)
+    .send({ name: 'Not Gmail', email: 'buyer@example.com', password: 'register-password-3' });
+  assert.equal(nonGmail.status, 400);
+
+  for (const malformed of ['buyer+@gmail.com', '.newbuyer@gmail.com', 'new..buyer@gmail.com', 'newbuyer@googlemail.com', 'newbüy er@gmail.com']) {
+    const rejected = await session.client
+      .post('/api/auth/register')
+      .set('x-csrf-token', session.token)
+      .send({ name: 'Bad Address', email: malformed, password: 'register-password-4' });
+    assert.equal(rejected.status, 400, malformed);
+  }
 
   const unknown = await signIn('nobody@example.com', 'not-the-password');
-  const wrong = await signIn('new.buyer@example.com', 'not-the-password');
+  const wrong = await signIn('new.buyer@gmail.com', 'not-the-password');
   assert.equal(unknown.res.status, 401);
   assert.equal(wrong.res.status, 401);
-  assert.equal(unknown.res.body.error, wrong.res.body.error);
+  assert.deepEqual(unknown.res.body.error, wrong.res.body.error);
 });
 
 test('forgot password uses one message, and the link is only logged', async () => {
@@ -183,7 +206,7 @@ test('the shop list hides archived products and can filter', async () => {
   assert.deepEqual(filtered.body.products.map((item) => item.id), ['priced-cable']);
 });
 
-test('a client price and a card number do not change the order', async () => {
+test('COD ignores client prices and stores only the normalized method and phone', async () => {
   const session = await agent();
   const before = await Product.findOne({ id: 'priced-cable' });
   const res = await session.client
@@ -192,7 +215,9 @@ test('a client price and a card number do not change the order', async () => {
     .set('idempotency-key', 'price-tamper-key')
     .send({
       email: 'guest.price@example.com',
-      cardNumber: '4242424242424242',
+      phone: '09 1712 34567',
+      paymentMethod: 'cod',
+      legacyPaymentInput: 'must-not-persist',
       lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1, unitPrice: 1 }],
       shippingAddress: shippingAddress(),
     });
@@ -201,10 +226,13 @@ test('a client price and a card number do not change the order', async () => {
   assert.equal(res.body.subtotal, 19);
   assert.equal(res.body.shipping, 12);
   assert.equal(res.body.total, 31);
-  assert.equal(JSON.stringify(res.body).includes('4242'), false);
   const stored = await Order.findOne({ orderNumber: res.body.orderNumber });
-  assert.equal(JSON.stringify(stored.toObject()).includes('4242'), false);
-  assert.deepEqual(Object.keys(stored.payment.toObject()), ['provider', 'reference', 'status']);
+  assert.equal(stored.phone, '+639171234567');
+  assert.equal(stored.paymentMethod, 'cod');
+  assert.equal(stored.paymentStatus, 'pending');
+  assert.equal(stored.paidAt, null);
+  assert.equal(stored.schema.path('payment'), undefined);
+  assert.equal(JSON.stringify(stored.toObject()).includes('must-not-persist'), false);
   const after = await Product.findOne({ id: 'priced-cable' });
   assert.equal(after.colorways[0].stockCount, before.colorways[0].stockCount - 1);
 
@@ -214,6 +242,8 @@ test('a client price and a card number do not change the order', async () => {
     .set('idempotency-key', 'price-tamper-key')
     .send({
       email: 'guest.price@example.com',
+      phone: '09171234567',
+      paymentMethod: 'cod',
       lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }],
       shippingAddress: shippingAddress(),
     });
@@ -223,29 +253,39 @@ test('a client price and a card number do not change the order', async () => {
   assert.equal(finalCount.colorways[0].stockCount, after.colorways[0].stockCount);
 });
 
-test('a declined payment reserves nothing', async () => {
+test('COD rejects tampered methods and invalid Philippine phone numbers', async () => {
   const session = await agent();
   const before = await Product.findOne({ id: 'priced-cable' });
-  const res = await session.client
+  const base = {
+    email: 'guest.cod@example.com',
+    phone: '+639171234567',
+    paymentMethod: 'card',
+    lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }],
+    shippingAddress: shippingAddress(),
+  };
+  const tampered = await session.client
     .post('/api/orders')
     .set('x-csrf-token', session.token)
-    .set('idempotency-key', 'decline-key-001')
-    .send({
-      email: 'guest.decline@example.com',
-      outcome: 'decline',
-      lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }],
-      shippingAddress: shippingAddress(),
-    });
-  assert.equal(res.status, 402);
+    .set('idempotency-key', 'tamper-method-key')
+    .send(base);
+  assert.equal(tampered.status, 422);
+  const badPhone = await session.client
+    .post('/api/orders')
+    .set('x-csrf-token', session.token)
+    .set('idempotency-key', 'invalid-phone-key')
+    .send({ ...base, paymentMethod: 'cod', phone: '5551234' });
+  assert.equal(badPhone.status, 422);
   const after = await Product.findOne({ id: 'priced-cable' });
   assert.equal(after.colorways[0].stockCount, before.colorways[0].stockCount);
-  assert.equal(await Order.countDocuments({ email: 'guest.decline@example.com' }), 0);
+  assert.equal(await Order.countDocuments({ email: 'guest.cod@example.com' }), 0);
 });
 
 test('two orders cannot take the last item', async () => {
   const first = await agent();
   const second = await agent();
   const body = {
+    phone: '09171234567',
+    paymentMethod: 'cod',
     lines: [{ productId: 'race-item', colorId: 'black', quantity: 1 }],
     shippingAddress: shippingAddress(),
   };
@@ -261,14 +301,16 @@ test('two orders cannot take the last item', async () => {
   assert.equal(await Order.countDocuments({ 'items.productId': 'race-item' }), 1);
 });
 
-test('guest orders can be looked up and then attached', async () => {
+test('guest checkout remains available, but guest order lookup and attachment are removed', async () => {
   const session = await agent();
   const placed = await session.client
     .post('/api/orders')
     .set('x-csrf-token', session.token)
     .set('idempotency-key', 'guest-attach-key')
     .send({
-      email: 'guest.attach@example.com',
+      email: 'guest.attach@gmail.com',
+      phone: '09171234567',
+      paymentMethod: 'cod',
       lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 3 }],
       shippingAddress: shippingAddress(),
     });
@@ -276,31 +318,48 @@ test('guest orders can be looked up and then attached', async () => {
   assert.equal(placed.body.shipping, 0);
   assert.equal(placed.body.total, 57);
 
-  const wrong = await session.client
+  const lookup = await session.client
     .post('/api/orders/lookup')
     .set('x-csrf-token', session.token)
-    .send({ orderNumber: placed.body.orderNumber, email: 'other@example.com' });
-  assert.equal(wrong.status, 404);
-  const found = await session.client
-    .post('/api/orders/lookup')
-    .set('x-csrf-token', session.token)
-    .send({ orderNumber: placed.body.orderNumber, email: 'guest.attach@example.com' });
-  assert.equal(found.status, 200);
-  assert.equal(found.body.orderNumber, placed.body.orderNumber);
+    .send({ orderNumber: placed.body.orderNumber, email: 'guest.attach@gmail.com' });
+  assert.equal(lookup.status, 404);
 
   const registered = await session.client
     .post('/api/auth/register')
     .set('x-csrf-token', session.token)
-    .send({ name: 'Guest Attach', email: 'guest.attach@example.com', password: 'attach-password-1' });
+    .send({ name: 'Guest Attach', email: 'guest.attach@gmail.com', password: 'attach-password-1' });
   assert.equal(registered.status, 201);
-  assert.equal(registered.body.guestOrderCount, 1);
   const attached = await session.client
     .post('/api/account/orders/attach')
     .set('x-csrf-token', session.token)
     .send({});
-  assert.equal(attached.status, 200);
-  assert.equal(attached.body.attached, 1);
+  assert.equal(attached.status, 404);
   const list = await session.client.get('/api/account/orders');
-  assert.equal(list.body.orders.length, 1);
-  assert.equal(list.body.orders[0].orderNumber, placed.body.orderNumber);
+  assert.equal(list.body.orders.length, 0);
+});
+
+test('each signed-in account reads and writes only its own cart', async () => {
+  const first = await agent();
+  const firstRegistration = await first.client
+    .post('/api/auth/register')
+    .set('x-csrf-token', first.token)
+    .send({ name: 'Cart Owner One', email: 'cart.owner.one@gmail.com', password: 'cart-owner-password-1' });
+  assert.equal(firstRegistration.status, 201);
+  const firstMerge = await first.client
+    .post('/api/cart/merge')
+    .set('x-csrf-token', first.token)
+    .send({ lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 2 }] });
+  assert.equal(firstMerge.body.lines[0].quantity, 2);
+
+  const second = await agent();
+  const secondRegistration = await second.client
+    .post('/api/auth/register')
+    .set('x-csrf-token', second.token)
+    .send({ name: 'Cart Owner Two', email: 'cart.owner.two@gmail.com', password: 'cart-owner-password-2' });
+  assert.equal(secondRegistration.status, 201);
+  const secondCart = await second.client.get('/api/cart');
+  assert.deepEqual(secondCart.body.lines, []);
+
+  const firstCart = await first.client.get('/api/cart');
+  assert.deepEqual(firstCart.body.lines, [{ productId: 'priced-cable', colorId: 'black', quantity: 2 }]);
 });

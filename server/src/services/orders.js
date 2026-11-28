@@ -6,7 +6,7 @@ import { Order } from '../models/Order.js';
 import { Product } from '../models/Product.js';
 import { sendOrderConfirmation } from '../providers/email.js';
 import { FREE_SHIPPING_AT, SHIPPING_PLACEHOLDER } from '../seed/placeholders.js';
-import { mockCharge } from '../providers/payment.js';
+import { createPayment } from '../providers/payment.js';
 import { releaseLines, reserveLines } from './stock.js';
 
 function duplicateField(error) {
@@ -41,7 +41,7 @@ async function priceLines(lines) {
     const color = product?.colorways.find((item) => item.id === line.colorId);
     if (!product || !color) throw new HttpError(400, 'A product in the cart is no longer available.');
     if (color.stockCount < line.quantity) {
-      throw new HttpError(409, `${product.name} in ${color.name} is out of stock.`);
+      throw new HttpError(409, `${product.name} in ${color.name}: only ${color.stockCount} available.`);
     }
     priced.push({
       productId: product.id,
@@ -60,6 +60,7 @@ export function toPublicOrder(order) {
   return {
     orderNumber: doc.orderNumber,
     email: doc.email,
+    phone: doc.phone || '',
     items: doc.items.map((item) => ({
       productId: item.productId,
       name: item.name,
@@ -73,11 +74,9 @@ export function toPublicOrder(order) {
     shipping: doc.shipping,
     total: doc.total,
     status: doc.status,
-    payment: {
-      provider: doc.payment.provider,
-      reference: doc.payment.reference,
-      status: doc.payment.status,
-    },
+    paymentMethod: doc.paymentMethod || 'cod',
+    paymentStatus: doc.paymentStatus || 'pending',
+    paidAt: doc.paidAt || null,
     createdAt: doc.createdAt,
   };
 }
@@ -89,17 +88,15 @@ async function existingOrder(idempotencyKey, email) {
   return existing;
 }
 
-export async function createOrder({ user, email, lines, shippingAddress, idempotencyKey, outcome }) {
+export async function createOrder({ user, email, phone, lines, shippingAddress, paymentMethod, idempotencyKey }) {
   const replay = await existingOrder(idempotencyKey, email);
   if (replay) return { order: replay, created: false };
-
-  const declined = outcome === 'decline' && config.env !== 'production';
-  if (declined) throw new HttpError(402, 'The payment was declined. Nothing was reserved.');
 
   const priced = await priceLines(lines);
   const subtotal = priced.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const shipping = subtotal >= FREE_SHIPPING_AT ? 0 : SHIPPING_PLACEHOLDER;
-  const charge = mockCharge({ outcome, allowDecline: false });
+  const payment = createPayment({ paymentMethod });
+  if (!payment) throw new HttpError(422, 'Cash on Delivery is the only payment method.');
 
   await reserveLines(priced);
   try {
@@ -109,17 +106,14 @@ export async function createOrder({ user, email, lines, shippingAddress, idempot
           orderNumber: newOrderNumber(),
           userId: user?._id,
           email,
+          phone,
           items: priced,
           shippingAddress,
           subtotal,
           shipping,
           total: subtotal + shipping,
-          status: 'paid',
-          payment: {
-            provider: charge.provider,
-            reference: charge.reference,
-            status: charge.status,
-          },
+          status: 'pending',
+          ...payment,
           idempotencyKey,
           stockCommitted: true,
           placeholder: false,
@@ -141,21 +135,9 @@ export async function createOrder({ user, email, lines, shippingAddress, idempot
   }
 }
 
-export function countGuestOrders(email) {
-  return Order.countDocuments({ email, userId: null });
-}
-
-export async function attachGuestOrders(user) {
-  const result = await Order.updateMany(
-    { email: user.email, userId: null },
-    { $set: { userId: user._id } },
-  );
-  return result.modifiedCount || 0;
-}
-
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 
-export async function placeOrder({ user, email, lines, shippingAddress, outcome, idempotencyKey }) {
+export async function placeOrder({ user, email, phone, lines, shippingAddress, paymentMethod, idempotencyKey }) {
   if (!IDEMPOTENCY_KEY.test(idempotencyKey || '')) {
     throw new HttpError(400, 'Missing idempotency key.');
   }
@@ -163,25 +145,17 @@ export async function placeOrder({ user, email, lines, shippingAddress, outcome,
   const { order, created } = await createOrder({
     user,
     email: normalized,
+    phone,
     lines,
     shippingAddress,
+    paymentMethod,
     idempotencyKey,
-    outcome,
   });
   if (created && user) {
     await Cart.updateOne({ userId: user._id }, { $set: { lines: [] } });
   }
   if (created && config.env !== 'test') sendOrderConfirmation(order);
   return { order: toPublicOrder(order), created };
-}
-
-export async function lookupOrder({ orderNumber, email }) {
-  const order = await Order.findOne({
-    orderNumber,
-    email: email.toLowerCase(),
-  });
-  if (!order) throw new HttpError(404, 'No order matches that number and email.');
-  return toPublicOrder(order);
 }
 
 export async function listOrdersForUser(userId) {
@@ -191,10 +165,7 @@ export async function listOrdersForUser(userId) {
 
 export async function getOwnedOrder(user, orderNumber) {
   const order = await Order.findOne({ orderNumber });
-  const owns = order && (
-    (order.userId && String(order.userId) === String(user._id))
-    || order.email === user.email
-  );
+  const owns = order?.userId && String(order.userId) === String(user._id);
   if (!owns) throw new HttpError(404, 'Order not found.');
   return toPublicOrder(order);
 }

@@ -20,7 +20,7 @@ export async function loadSession(req, res, next) {
       return;
     }
     const user = await User.findById(session.userId);
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.deletedAt) {
       next();
       return;
     }
