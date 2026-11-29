@@ -84,9 +84,15 @@ test('login does not reveal which part failed, and the session cookie is httpOnl
   assert.match(session, /SameSite=Lax/i);
   assert.doesNotMatch(session, /Secure/i);
 
-  const dashboard = await admin.agent.get('/api/admin/dashboard').set('x-csrf-token', admin.token);
+  const dashboard = await admin.agent.get('/api/admin/dashboard?days=7').set('x-csrf-token', admin.token);
   assert.equal(dashboard.status, 200);
   assert.equal(dashboard.body.placeholder, true);
+  assert.equal(dashboard.body.days, 7);
+  assert.equal(dashboard.body.series.length, 7);
+  assert.deepEqual(Object.keys(dashboard.body.kpis), ['booked', 'toCollect', 'collected', 'orders']);
+  assert.equal(typeof dashboard.body.series[0].orderCount, 'number');
+  assert.equal(typeof dashboard.body.series[0].total, 'number');
+  assert.ok(Array.isArray(dashboard.body.toDo.reviews));
 });
 
 test('a customer is rejected from the admin API', async () => {

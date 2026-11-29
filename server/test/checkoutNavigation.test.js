@@ -42,7 +42,8 @@ test('sign-in or registration from the cart resumes checkout after cart merge', 
 });
 
 test('sign-out returns to public browsing instead of triggering the protected-route sign-in modal', () => {
-  assert.match(accountAuth, /export function useSignOut\(\)[\s\S]*navigate\('\/', \{ replace: true \}\)/);
+  assert.match(accountAuth, /export function useSignOut\(\)[\s\S]*window\.location\.replace\(`\/\?\$\{params\.toString\(\)\}`\)/);
+  assert.match(accountAuth, /releaseUser\(\);[\s\S]*window\.location\.replace/);
 });
 
 test('empty checkout redirects with a visible cart message after readiness is known', () => {

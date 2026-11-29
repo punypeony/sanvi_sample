@@ -49,8 +49,8 @@ export const deleteUser = asyncHandler(async (req, res) => {
   res.json(await deleteManagedUser({ id: req.validated.params.id, body: req.validated.body, actor: req.user }));
 });
 
-export const showDashboard = asyncHandler(async (_req, res) => {
-  res.json(await dashboard());
+export const showDashboard = asyncHandler(async (req, res) => {
+  res.json(await dashboard(req.query.days));
 });
 
 export const showProducts = asyncHandler(async (_req, res) => {

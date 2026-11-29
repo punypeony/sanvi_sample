@@ -59,52 +59,122 @@ async function assertNotLastAdmin(user) {
   if (admins <= 1) throw new HttpError(409, 'The last admin cannot be demoted or deactivated.');
 }
 
-export async function dashboard() {
-  const [orders, products, pendingReviews] = await Promise.all([
+export async function dashboard(requestedDays = 30) {
+  const days = [7, 30, 90].includes(Number(requestedDays)) ? Number(requestedDays) : 30;
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const currentStart = new Date(today.getTime() - (days - 1) * 86_400_000);
+  const previousStart = new Date(currentStart.getTime() - days * 86_400_000);
+  const [ordersResult, productsResult, reviewsResult, usersResult] = await Promise.allSettled([
     Order.find().lean(),
     Product.find({ active: true }).lean(),
-    Review.countDocuments({ status: 'pending' }),
+    Review.find({ status: 'pending' }).sort({ createdAt: -1 }).limit(30).lean(),
+    User.find({}).select('_id name').lean(),
   ]);
+  const orders = ordersResult.status === 'fulfilled' ? ordersResult.value : [];
+  const products = productsResult.status === 'fulfilled' ? productsResult.value : [];
+  const pendingReviews = reviewsResult.status === 'fulfilled' ? reviewsResult.value : [];
+  const users = usersResult.status === 'fulfilled' ? usersResult.value : [];
+  const errors = {
+    activity: ordersResult.status === 'rejected',
+    recentOrders: ordersResult.status === 'rejected',
+    pipeline: ordersResult.status === 'rejected',
+    toDo: {
+      orders: ordersResult.status === 'rejected',
+      reviews: reviewsResult.status === 'rejected' || usersResult.status === 'rejected',
+      stock: productsResult.status === 'rejected',
+    },
+  };
   const byStatus = Object.fromEntries(STATUSES.map((status) => [status, 0]));
-  let revenue = 0;
-  for (const order of orders) {
-    byStatus[order.status] = (byStatus[order.status] || 0) + 1;
-    if (order.paymentStatus === 'paid') revenue += order.total;
-  }
-  const lowStock = [];
-  for (const product of products) {
-    for (const colorway of product.colorways) {
-      if (colorway.stockCount <= LOW_STOCK_AT) {
-        lowStock.push({
-          productId: product.id,
-          name: product.name,
-          colorId: colorway.id,
-          colorName: colorway.name,
-          stockCount: colorway.stockCount,
-        });
-      }
-    }
-  }
-  const recent = [...orders]
+  const usersById = new Map(users.map((user) => [String(user._id), user.name]));
+  const productsById = new Map(products.map((product) => [product.id, product.name]));
+  for (const order of orders) byStatus[order.status] = (byStatus[order.status] || 0) + 1;
+
+  const inWindow = (value, start, end) => value && new Date(value) >= start && new Date(value) < end;
+  // Compare each selected UTC calendar window with the immediately preceding
+  // window of equal length. Booked excludes cancelled orders; collection uses
+  // the actual cash-collection timestamp. To collect is the unpaid shipped or
+  // delivered value within each window's placed-order cohort.
+  const currentOrders = orders.filter((order) => inWindow(order.createdAt, currentStart, now));
+  const previousOrders = orders.filter((order) => inWindow(order.createdAt, previousStart, currentStart));
+  const booked = (items) => items.reduce((sum, order) => sum + (order.status === 'cancelled' ? 0 : order.total), 0);
+  const toCollect = (items) => items.reduce((sum, order) => sum + (
+    ['shipped', 'delivered'].includes(order.status) && order.paymentStatus !== 'paid' ? order.total : 0
+  ), 0);
+  const paidBetween = (start, end) => orders.reduce((sum, order) => (
+    order.paymentStatus === 'paid' && inWindow(order.paidAt, start, end) ? sum + order.total : sum
+  ), 0);
+  const series = Array.from({ length: days }, (_, index) => {
+    const date = new Date(currentStart.getTime() + index * 86_400_000);
+    const key = date.toISOString().slice(0, 10);
+    const dayOrders = orders.filter((order) => new Date(order.createdAt).toISOString().slice(0, 10) === key);
+    return {
+      date: key,
+      orderCount: dayOrders.length,
+      total: booked(dayOrders),
+    };
+  });
+  const recentOrders = [...orders]
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    .slice(0, 8)
+    .slice(0, 6)
     .map((order) => ({
       orderNumber: order.orderNumber,
+      customer: order.shippingAddress?.name || order.email,
       email: order.email,
       total: order.total,
       status: order.status,
       createdAt: order.createdAt,
     }));
-  const flagshipCount = await Product.countDocuments({ flagship: true, active: true });
+  const reviews = pendingReviews.map((review) => ({
+    id: review.id,
+    author: usersById.get(String(review.userId)) || 'Customer',
+    productId: review.productId,
+    productName: productsById.get(review.productId) || review.productId,
+    rating: review.rating,
+    excerpt: review.text.slice(0, 120),
+    createdAt: review.createdAt,
+  }));
+  const lowStock = [];
+  for (const product of products) {
+    for (const colorway of product.colorways) {
+      if (colorway.stockCount <= LOW_STOCK_AT) lowStock.push({
+        productId: product.id,
+        name: product.name,
+        colorId: colorway.id,
+        colorName: colorway.name,
+        stockCount: colorway.stockCount,
+      });
+    }
+  }
+  const orderTasks = [...orders]
+    .filter((order) => order.status === 'pending')
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+    .slice(0, 20)
+    .map((order) => ({
+      orderNumber: order.orderNumber,
+      customer: order.shippingAddress?.name || order.email,
+      total: order.total,
+      createdAt: order.createdAt,
+    }));
+  const lastOrder = [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
   return {
     placeholder: true,
-    revenue,
-    orderCount: orders.length,
-    pendingReviews,
-    flagshipCount,
+    days,
     byStatus,
-    lowStock,
-    recent,
+    kpis: {
+      booked: { current: booked(currentOrders), previous: booked(previousOrders) },
+      toCollect: { current: toCollect(currentOrders), previous: toCollect(previousOrders) },
+      collected: {
+        current: paidBetween(currentStart, now),
+        previous: paidBetween(previousStart, currentStart),
+      },
+      orders: { current: currentOrders.length, previous: previousOrders.length },
+    },
+    series,
+    recentOrders,
+    toDo: { orders: orderTasks, reviews, lowStock },
+    errors,
+    lastOrderAt: lastOrder?.createdAt || null,
   };
 }
 

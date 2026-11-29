@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Activity, AudioLines, ChevronRight, Command, LayoutDashboard, Menu, Package, Search, ShoppingBag, Star, Users, X } from 'lucide-react';
+import { Activity, ChevronRight, Command, LayoutDashboard, Menu, Package, Search, ShoppingBag, Star, Users, X } from 'lucide-react';
 import { api } from '../api/client';
 import PageReady from '../pages/PageReady';
 import './admin.css';
@@ -14,12 +14,12 @@ import Reviews from './Reviews';
 import { AdminUserContext } from './context';
 
 const navItems = [
-  { label: 'Overview', group: 'Overview', to: '/admin', icon: LayoutDashboard, end: true },
-  { label: 'Products', group: 'Catalog', to: '/admin/products', icon: Package },
-  { label: 'Orders', group: 'Sales', to: '/admin/orders', icon: ShoppingBag, badge: 'orders' },
-  { label: 'Customers', group: 'People', to: '/admin/users', icon: Users },
-  { label: 'Reviews', group: 'Content', to: '/admin/reviews', icon: Star, badge: 'reviews' },
-  { label: 'Audit log', group: 'System', to: '/admin/audit', icon: Activity },
+  { label: 'Overview', to: '/admin', icon: LayoutDashboard, end: true },
+  { label: 'Products', to: '/admin/products', icon: Package },
+  { label: 'Orders', to: '/admin/orders', icon: ShoppingBag, badge: 'orders' },
+  { label: 'Customers', to: '/admin/users', icon: Users },
+  { label: 'Reviews', to: '/admin/reviews', icon: Star, badge: 'reviews' },
+  { label: 'Audit log', to: '/admin/audit', icon: Activity, audit: true },
 ];
 const titleFor = (path) => {
   const found = navItems.find((item) => item.end ? path === item.to : path.startsWith(item.to));
@@ -71,6 +71,9 @@ function AdminWorkspace({ user, logout, children }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const menuButton = useRef(null);
   const title = titleFor(location.pathname);
+  const detail = location.pathname.match(/^\/admin\/(products|orders|users)\/([^/]+)\/?$/);
+  const detailParent = detail ? navItems.find((item) => item.to === `/admin/${detail[1]}`) : null;
+  const detailLabel = detail ? (detail[1] === 'orders' ? `#${detail[2]}` : detail[2]) : '';
   useEffect(() => { try { localStorage.setItem('sanvi-admin-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch { /* storage is optional */ } }, [collapsed]);
   useEffect(() => { document.querySelector('.admin-content-head h1')?.focus({ preventScroll: true }); }, [location.pathname]);
   useEffect(() => {
@@ -106,17 +109,17 @@ function AdminWorkspace({ user, logout, children }) {
     <a className="admin-skip" href="#admin-main">Skip to content</a>
     {mobileOpen && <button type="button" className="admin-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
     <aside className={`admin-sidebar${mobileOpen ? ' is-open' : ''}`} id="admin-sidebar" aria-label="Admin navigation">
-      <Link to="/admin" className="admin-brand" onClick={() => setMobileOpen(false)}><span className="admin-brand-mark"><AudioLines size={18} /></span><span className="admin-brand-copy"><strong>SANVI</strong><small>ADMIN STUDIO</small></span><button type="button" className="admin-mobile-close" aria-label="Close navigation" onClick={(event) => { event.preventDefault(); setMobileOpen(false); }}><X size={18} /></button></Link>
+      <div className="admin-brand-row"><Link to="/admin" className="admin-brand" onClick={() => setMobileOpen(false)}><span className="admin-brand-wordmark"><strong>SANVI</strong><span> AUDIO</span></span><span className="admin-tag">Admin</span></Link><button type="button" className="admin-mobile-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
       <nav className="admin-side-nav" aria-label="Workspace">
-        {['Overview', 'Catalog', 'Sales', 'People', 'Content', 'System'].map((group) => <div className="admin-nav-group" key={group}><span className="admin-nav-caption">{group}</span>{navItems.filter((item) => item.group === group).map(({ label, to, icon: Icon, end, badge }) => <NavLink key={to} to={to} end={end} className="admin-side-link" aria-label={`${label}${badge && counts[badge] ? `, ${counts[badge]} pending` : ''}`} onClick={() => setMobileOpen(false)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{badge && counts[badge] > 0 && <span className="admin-count">{counts[badge]}</span>}</NavLink>)}</div>)}
+        {navItems.map(({ label, to, icon: Icon, end, badge, audit }) => <NavLink key={to} to={to} end={end} className={`admin-side-link${audit ? ' is-separated' : ''}`} aria-label={`${label}${badge && counts[badge] ? `, ${counts[badge]} pending` : ''}`} onClick={() => setMobileOpen(false)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{badge && counts[badge] > 0 && <span className="admin-count">{counts[badge]}</span>}</NavLink>)}
       </nav>
       <Link to="/shop" className="admin-store-link"><ChevronRight size={16} />View store</Link>
       <div className="admin-profile-wrap"><button type="button" className="admin-profile" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}><span className="admin-avatar">{initials}</span><span className="admin-profile-copy"><strong>{user.name || 'Administrator'}</strong><small>Administrator</small></span><ChevronRight className={profileOpen ? 'is-rotated' : ''} size={16} /></button>{profileOpen && <div className="admin-profile-menu"><Link to="/account" onClick={() => setProfileOpen(false)}>Account</Link><button type="button" onClick={logout}>Sign out</button></div>}</div>
       <button type="button" className="admin-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><ChevronRight size={16} /><span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button>
     </aside>
     <div className="admin-shell-main">
-      <header className="admin-topbar"><button ref={menuButton} type="button" className="admin-menu-trigger" aria-label="Open navigation" aria-controls="admin-sidebar" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button><div className="admin-breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{title}</strong></div><button type="button" className="admin-search-trigger" onClick={() => setPaletteOpen(true)}><Search size={16} /><span>Search anything…</span><kbd><Command size={12} /> K</kbd></button><button type="button" className="admin-top-avatar" aria-label="Account menu" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}>{initials}</button></header>
-      <main id="admin-main" className="admin-content" tabIndex={-1}><div className="admin-content-head"><div><span className="admin-eyebrow">SANVI AUDIO · WORKSPACE</span><h1 tabIndex={-1}>{title}</h1><p>{title === 'Overview' ? 'A clear view of what needs your attention.' : `Manage your store’s ${title.toLowerCase()} in one place.`}</p></div>{location.pathname === '/admin/products' && <Link className="admin-primary" to="/admin/products/new">+ New product</Link>}{location.pathname === '/admin/users' && <Link className="admin-primary" to="/admin/users/new">+ New user</Link>}</div><div className="admin-route-content">{children}</div></main>
+      <header className="admin-topbar"><button ref={menuButton} type="button" className="admin-menu-trigger" aria-label="Open navigation" aria-controls="admin-sidebar" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button>{detailParent ? <nav className="admin-breadcrumb" aria-label="Breadcrumb"><Link to={detailParent.to}>{detailParent.label}</Link><ChevronRight size={14} /><strong>{detailLabel}</strong></nav> : null}<button type="button" className="admin-search-trigger" onClick={() => setPaletteOpen(true)}><Search size={16} /><span>Search anything…</span><kbd><Command size={12} /> K</kbd></button><button type="button" className="admin-top-avatar" aria-label="Account menu" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}>{initials}</button></header>
+      <main id="admin-main" className="admin-content" tabIndex={-1}><div className="admin-content-head"><div><h1 tabIndex={-1}>{title}</h1></div>{location.pathname === '/admin/products' && <Link className="admin-primary" to="/admin/products/new">+ New product</Link>}{location.pathname === '/admin/users' && <Link className="admin-primary" to="/admin/users/new">+ New user</Link>}</div><div className="admin-route-content">{children}</div></main>
     </div>
     {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
     <p className="sr-only" id="route-announcer" aria-live="polite">{title} page</p>
