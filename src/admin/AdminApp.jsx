@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query';
 import { Activity, ChevronRight, Command, LayoutDashboard, Menu, Package, Search, ShoppingBag, Star, Users, X } from 'lucide-react';
 import { api } from '../api/client';
+import { useSignOut } from '../auth/account';
 import PageReady from '../pages/PageReady';
 import './admin.css';
 import Audit from './Audit';
@@ -42,9 +43,9 @@ function usePaper() {
 
 function Gate({ children }) {
   const [user, setUser] = useState(undefined);
-  const navigate = useNavigate();
   const location = useLocation();
   const client = useQueryClient();
+  const signOut = useSignOut();
   useEffect(() => {
     let live = true;
     api('/api/auth/me').then((next) => { if (live) setUser(next); }).catch(() => {
@@ -53,8 +54,8 @@ function Gate({ children }) {
     return () => { live = false; };
   }, [client]);
   async function logout() {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    client.setQueryData(['account'], null); navigate('/', { replace: true });
+    client.setQueryData(['account'], null);
+    await signOut();
   }
   if (user === undefined) return <div className="admin-session" role="status"><span className="admin-spinner" />Checking your session…</div>;
   if (!user) return <Navigate to="/?auth=signin" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
@@ -118,7 +119,7 @@ function AdminWorkspace({ user, logout, children }) {
       <button type="button" className="admin-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><ChevronRight size={16} /><span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button>
     </aside>
     <div className="admin-shell-main">
-      <header className="admin-topbar"><button ref={menuButton} type="button" className="admin-menu-trigger" aria-label="Open navigation" aria-controls="admin-sidebar" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button>{detailParent ? <nav className="admin-breadcrumb" aria-label="Breadcrumb"><Link to={detailParent.to}>{detailParent.label}</Link><ChevronRight size={14} /><strong>{detailLabel}</strong></nav> : null}<button type="button" className="admin-search-trigger" onClick={() => setPaletteOpen(true)}><Search size={16} /><span>Search anything…</span><kbd><Command size={12} /> K</kbd></button><button type="button" className="admin-top-avatar" aria-label="Account menu" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}>{initials}</button></header>
+      <header className="admin-topbar"><button ref={menuButton} type="button" className="admin-menu-trigger" aria-label="Open navigation" aria-controls="admin-sidebar" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button>{detailParent ? <nav className="admin-breadcrumb" aria-label="Breadcrumb"><Link to={detailParent.to}>{detailParent.label}</Link><ChevronRight size={14} /><strong>{detailLabel}</strong></nav> : null}<button type="button" className="admin-search-trigger" onClick={() => setPaletteOpen(true)}><Search size={16} /><span>Search anything…</span><kbd><Command size={12} /> K</kbd></button></header>
       <main id="admin-main" className="admin-content" tabIndex={-1}><div className="admin-content-head"><div><h1 tabIndex={-1}>{title}</h1></div>{location.pathname === '/admin/products' && <Link className="admin-primary" to="/admin/products/new">+ New product</Link>}{location.pathname === '/admin/users' && <Link className="admin-primary" to="/admin/users/new">+ New user</Link>}</div><div className="admin-route-content">{children}</div></main>
     </div>
     {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}

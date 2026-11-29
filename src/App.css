@@ -3518,22 +3518,6 @@ button {
 .auth-card--register { width: min(100%, 560px); }
 .auth-card--order { width: min(100%, 760px); }
 
-.auth-brand {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  margin-bottom: 26px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 13px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.025));
-  color: #f6f7f9;
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: -0.06em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
 .auth-card .route-kicker,
 .account-section .route-kicker {
   color: #b0b4bd;
@@ -3807,7 +3791,6 @@ button {
 .auth-modal-close { position: sticky; z-index: 2; top: 10px; float: right; display: grid; width: 44px; height: 44px; margin: 10px 10px -54px 0; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface-raised); color: #f4f5f7; font-size: 24px; cursor: pointer; }
 .auth-modal-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .auth-modal-loading { min-height: 180px; padding: 72px 30px; text-align: center; color: #d3d6dc; }
-.auth-modal .auth-brand { margin-bottom: 20px; }
 .auth-modal .auth-form input, .auth-modal .auth-form select, .auth-modal .auth-form textarea { min-height: 48px; border-radius: 12px; background-color: rgba(255,255,255,.05); border-color: rgba(255,255,255,.16); }
 .auth-modal .auth-form input::placeholder { color: #aeb4be; opacity: 1; }
 .auth-modal .auth-form input:focus, .auth-modal .auth-form select:focus, .auth-modal .auth-form textarea:focus { border-color: rgba(255,255,255,.48); box-shadow: var(--shadow-focus); }

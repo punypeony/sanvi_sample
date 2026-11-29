@@ -56,7 +56,6 @@ export default function Login({ emailValue = '' }) {
   return (
     <article className="route-page auth-page">
       <AuthCard className="auth-card--signin">
-        <div className="auth-brand" role="img" aria-label="SANVI Audio"><span aria-hidden="true">S</span></div>
         <p className="route-kicker">Account</p>
         <h1>Sign in</h1>
         <form className="checkout-form auth-form" onSubmit={onSubmit}>
