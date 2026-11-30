@@ -22,7 +22,8 @@ export default function AuthModal() {
   const dialogRef = useRef(null);
   const viewRef = useRef(null);
   const openerRef = useRef(null);
-  const [emailValue, setEmailValue] = useState('');
+  const emailValue = useRef('');
+  const [viewEmail, setViewEmail] = useState('');
   const view = params.get('auth');
   const open = validViews.has(view);
 
@@ -98,6 +99,8 @@ export default function AuthModal() {
   }, [open, view, account.data]);
 
   function close() {
+    emailValue.current = '';
+    setViewEmail('');
     const clean = new URLSearchParams(params);
     clean.delete('auth');
     clean.delete('token');
@@ -113,16 +116,18 @@ export default function AuthModal() {
   function switchView(event) {
     const link = event.target.closest?.('a[href]');
     if (!link) return;
-    const route = new URL(link.href).pathname;
+    const target = new URL(link.href);
     const aliases = {
       '/login': 'signin', '/signin': 'signin', '/register': 'register',
       '/forgot': 'forgot', '/forgot-password': 'forgot', '/reset': 'reset',
       '/reset-password': 'reset',
     };
-    if (!aliases[route]) return;
+    const nextView = target.searchParams.get('auth') || aliases[target.pathname];
+    if (!validViews.has(nextView)) return;
     event.preventDefault();
+    setViewEmail(emailValue.current);
     const next = new URLSearchParams(params);
-    next.set('auth', aliases[route]);
+    next.set('auth', nextView);
     navigate(`${location.pathname}?${next.toString()}${location.hash}`, { state: location.state });
   }
 
@@ -153,17 +158,18 @@ export default function AuthModal() {
         const form = event.target.closest?.('form');
         if (form && event.target.matches?.('button[type="submit"], input[type="submit"]')) form.dataset.dirty = 'true';
         switchView(event);
-      }} onInputCapture={() => {
+      }} onInputCapture={(event) => {
         const form = dialogRef.current?.querySelector('form');
         if (form) form.dataset.dirty = 'true';
-      }} onBlurCapture={(event) => {
-        if (event.target.name === 'email') setEmailValue(event.target.value);
+        if (event.target.name === 'email') emailValue.current = event.target.value;
+      }} onChangeCapture={(event) => {
+        if (event.target.name === 'email') emailValue.current = event.target.value;
       }}>
         <button className="auth-modal-close" type="button" aria-label="Close dialog" onClick={close}>×</button>
         <div className="auth-modal-content" ref={viewRef}>
           <div key={view} className="auth-modal-view">
             <Suspense fallback={<p className="auth-modal-loading" role="status">Loading account form…</p>}>
-              <View emailValue={emailValue} />
+              <View emailValue={viewEmail} />
             </Suspense>
           </div>
           <nav className="auth-modal-links" aria-label="Other account options">

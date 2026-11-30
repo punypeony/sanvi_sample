@@ -46,10 +46,10 @@ export function useSignOut() {
     } catch {
       // Use the default color when browser storage is unavailable.
     }
-    const params = new URLSearchParams({ color: colorId, auth: 'signin' });
+    const params = new URLSearchParams({ color: colorId });
     releaseUser();
     // A full navigation avoids RequireUser racing the sign-out and redirecting
-    // back to /account?auth=signin before the router processes the home route.
+    // back to /account before the router processes the public home route.
     window.location.replace(`/?${params.toString()}`);
   };
 }

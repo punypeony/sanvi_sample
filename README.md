@@ -13,6 +13,11 @@ The storefront runs at `http://localhost:5173`; the API runs at port 4000 and is
 
 Password reset links are logged only outside production for local testing. Production logs a generic reset request without email, token, or URL. Configure a real email provider before going live. If MongoDB is unavailable, the API remains running, reports the database as down, and retries with backoff; start it with `docker compose up -d` or a local `mongod`.
 
+## Known limitations
+
+- API rate limits use the in-memory `express-rate-limit` store. Counters reset when the API restarts and are not shared between API processes. Use a shared store before running multiple API instances.
+- The order-lookup privacy test checks that unknown and mismatched order responses have comparable timing within a tolerance; it is not a constant-time guarantee.
+
 ## Useful commands
 
 - `npm run dev` — run storefront and API

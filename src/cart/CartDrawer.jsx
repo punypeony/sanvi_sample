@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
@@ -113,7 +114,7 @@ export default function CartDrawer({ onClose }) {
     };
   }, [onClose]);
 
-  return (
+  return createPortal((
     <>
       <button type="button" className="cart-backdrop" aria-label="Close shopping cart" onClick={onClose} />
       <section ref={ref} className="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cart-title" tabIndex={-1}>
@@ -153,5 +154,5 @@ export default function CartDrawer({ onClose }) {
         </div>
       </section>
     </>
-  );
+  ), document.body);
 }

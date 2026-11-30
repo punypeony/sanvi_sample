@@ -6,7 +6,7 @@ import { Product } from '../models/Product.js';
 import { Review } from '../models/Review.js';
 import { Session } from '../models/Session.js';
 import { User } from '../models/User.js';
-import { removeImage, saveImage } from '../providers/storage.js';
+import { ImageDimensionsError, removeImage, saveImage } from '../providers/storage.js';
 import { escapeRegex } from '../utils/regex.js';
 import { publicUser } from './auth.js';
 import { recordAudit } from './audit.js';
@@ -247,7 +247,13 @@ export async function addProductImage({ id, buffer, mimeType, actorId }) {
   const doc = await Product.findOne({ id });
   if (!doc) throw new HttpError(404, 'Product not found.');
   if (!buffer) throw new HttpError(400, 'Choose an image.');
-  const saved = await saveImage(buffer, mimeType);
+  let saved;
+  try {
+    saved = await saveImage(buffer, mimeType);
+  } catch (error) {
+    if (error instanceof ImageDimensionsError) throw new HttpError(400, error.message);
+    throw error;
+  }
   if (!saved) throw new HttpError(400, 'Upload a JPEG, PNG, or WebP image.');
   doc.images.push({
     id: saved.filename.replace(/\.[^.]+$/, ''),

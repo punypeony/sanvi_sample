@@ -9,7 +9,7 @@
     "dev:api": "npm run dev --prefix server",
     "seed": "npm run seed --prefix server",
     "test": "npm test --prefix server",
-    "test:browser": "node --test e2e/batchB.test.js",
+    "test:browser": "node --test --test-concurrency=1 e2e/*.test.js",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

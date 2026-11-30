@@ -84,6 +84,15 @@ test('upload rejects non-images and unsafe multipart cases; served images use se
   const oversized = await admin.client.post(route).set('x-csrf-token', admin.token)
     .attach('image', Buffer.alloc(2 * 1024 * 1024 + 1, 1), { filename: 'oversize.png', contentType: 'image/png' });
   assert.equal(oversized.status, 400);
+
+  const decompressionBomb = await sharp({
+    create: { width: 5001, height: 5000, channels: 3, background: '#ffffff' },
+  }).png({ compressionLevel: 9 }).toBuffer();
+  assert.ok(decompressionBomb.length < 2 * 1024 * 1024, 'fixture is small while expanding beyond 25 megapixels');
+  const hugeImage = await admin.client.post(route).set('x-csrf-token', admin.token)
+    .attach('image', decompressionBomb, { filename: 'huge-image.png', contentType: 'image/png' });
+  assert.equal(hugeImage.status, 400);
+  assert.match(hugeImage.body.error.message, /25 megapixel/i);
   const tooMany = await admin.client.post(route).set('x-csrf-token', admin.token)
     .attach('image', Buffer.from('<html>no</html>'), { filename: 'one.png', contentType: 'image/png' })
     .attach('image', Buffer.from('<html>no</html>'), { filename: 'two.png', contentType: 'image/png' });

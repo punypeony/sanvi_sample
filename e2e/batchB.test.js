@@ -23,7 +23,7 @@ let errors;
 before(() => { errors = []; });
 after(async () => { await browser.close(); });
 
-async function makePage({ role = 'guest', seededCart = false, fail = new Map(), userOverride = null } = {}) {
+async function makePage({ role = 'guest', seededCart = false, fail = new Map(), userOverride = null, orderResponse = null, lookupResponse = null, adminOrderFixture = null, adminSearchXss = false, adminSearchRace = false } = {}) {
   let resolveSlowRequest;
   const slowStarted = new Promise((resolve) => { resolveSlowRequest = resolve; });
   let releaseSlowRequest;
@@ -63,7 +63,10 @@ async function makePage({ role = 'guest', seededCart = false, fail = new Map(), 
     if (path === '/api/cart' && method === 'GET') return route.fulfill({ json: { lines: seededCart ? [cartLine] : [] } });
     if (path === '/api/cart' && method === 'PUT') return route.fulfill({ json: { lines: JSON.parse(req.postData() || '{}').lines || [] } });
     if (path === '/api/account/orders') return route.fulfill({ json: { orders: [] } });
-    if (path === '/api/orders' && method === 'POST') return route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message: 'The item changed. Refresh and try again.' } } });
+    if (path === '/api/orders' && method === 'POST') return orderResponse
+      ? route.fulfill({ status: 201, json: orderResponse })
+      : route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message: 'The item changed. Refresh and try again.' } } });
+    if (path === '/api/orders/lookup' && method === 'POST') return route.fulfill({ json: lookupResponse || { orderNumber: 'NOIR-1234', email: 'customer@gmail.com', items: [], subtotal: 0, shipping: 0, total: 0, status: 'pending' } });
     if (path.startsWith('/api/admin/')) {
       if (path === '/api/admin/dashboard') {
         const days = Number(url.searchParams.get('days')) || 30;
@@ -79,10 +82,24 @@ async function makePage({ role = 'guest', seededCart = false, fail = new Map(), 
           errors: { activity: false, recentOrders: false, pipeline: false, toDo: { orders: false, reviews: false, stock: false } }, lastOrderAt: null,
         } });
       }
-      if (path === '/api/admin/orders') return route.fulfill({ json: { orders: [] } });
+      if (path === '/api/admin/orders' && method === 'GET') {
+        if (adminSearchXss && url.searchParams.has('q')) return route.fulfill({ json: { orders: [adminOrderFixture] } });
+        return route.fulfill({ json: { orders: adminOrderFixture ? [adminOrderFixture] : [] } });
+      }
+      if (path.startsWith('/api/admin/orders/')) {
+        if (method === 'PATCH') return route.fulfill({ json: { order: { ...adminOrderFixture, status: 'confirmed' }, transitions: ['packed'] } });
+        return route.fulfill({ json: { order: adminOrderFixture, transitions: ['confirmed'] } });
+      }
       if (path === '/api/admin/reviews') return route.fulfill({ json: { reviews: [] } });
       if (path === '/api/admin/users' && method === 'GET') return route.fulfill({ json: { users: [], total: 0, pages: 1, page: 1 } });
-      if (path === '/api/admin/products') return route.fulfill({ json: { products: [] } });
+      if (path === '/api/admin/products') {
+        if (adminSearchRace && url.searchParams.has('q')) {
+          const term = url.searchParams.get('q');
+          await new Promise((resolve) => setTimeout(resolve, term === 'slow' ? 700 : 20));
+          return route.fulfill({ json: { products: [{ ...product, name: term === 'slow' ? 'Slow stale result' : 'Fast fresh result' }] } });
+        }
+        return route.fulfill({ json: { products: adminSearchXss && url.searchParams.has('q') ? [product] : [] } });
+      }
       if (path === '/api/admin/audit') return route.fulfill({ json: { entries: [] } });
       return route.fulfill({ json: {} });
     }
@@ -113,6 +130,57 @@ test('XSS payloads in catalog, reviews, and URL state render inertly', async () 
   await context.close();
 });
 
+test('XSS stays inert in order confirmation, guest lookup results, admin order details, and palette results', async () => {
+  const poisonedOrder = {
+    orderNumber: 'NOIR-XSS-01', email: `qa${xss}@gmail.com`, phone: '09171234567',
+    items: [{ productId: product.id, name: `Headphones ${xss}`, colorId: 'black', colorName: xss, unitPrice: 49, quantity: 1 }],
+    shippingAddress: { name: xss, line1: xss, city: xss, region: xss, postal: '1000', country: xss },
+    subtotal: 49, shipping: 12, total: 61, status: 'pending', paymentMethod: 'cod', paymentStatus: 'pending',
+    createdAt: '2026-11-30T00:00:00.000Z', notes: [{ text: xss, authorName: xss, createdAt: '2026-11-30T00:00:00.000Z' }],
+  };
+  const checkout = await makePage({ role: 'customer', seededCart: true, orderResponse: poisonedOrder });
+  await open(checkout.page, '/checkout');
+  await checkout.page.locator('input[name="name"]').fill('Browser QA');
+  await checkout.page.locator('input[name="email"]').fill('customer@gmail.com');
+  await checkout.page.locator('input[name="phone"]').fill('09171234567');
+  await checkout.page.locator('input[name="line1"]').fill('1 Test Street');
+  await checkout.page.locator('input[name="city"]').fill('Manila');
+  await checkout.page.locator('input[name="region"]').fill('Metro Manila');
+  await checkout.page.locator('input[name="postal"]').fill('1000');
+  await checkout.page.locator('input[name="country"]').fill('Philippines');
+  await checkout.page.getByRole('button', { name: 'Place order' }).click();
+  await checkout.page.getByRole('heading', { name: 'Order received' }).waitFor();
+  assert.equal(await checkout.page.evaluate(() => window.__xss), 0);
+  assert.equal(await checkout.page.locator('[onerror],[onload]').count(), 0);
+  await checkout.context.close();
+
+  const lookup = await makePage({ lookupResponse: poisonedOrder });
+  await open(lookup.page, '/?auth=lookup');
+  await lookup.page.locator('.auth-modal-view input[name="orderNumber"]').fill(poisonedOrder.orderNumber);
+  await lookup.page.locator('.auth-modal-view input[name="email"]').fill('qa@gmail.com');
+  await lookup.page.getByRole('button', { name: 'Look up order' }).click();
+  await lookup.page.getByRole('heading', { name: poisonedOrder.orderNumber }).waitFor();
+  assert.equal(await lookup.page.evaluate(() => window.__xss), 0);
+  assert.equal(await lookup.page.locator('[onerror],[onload]').count(), 0);
+  await lookup.context.close();
+
+  const admin = await makePage({ role: 'admin', adminOrderFixture: poisonedOrder, adminSearchXss: true });
+  await open(admin.page, '/admin/orders');
+  await admin.page.getByRole('link', { name: poisonedOrder.orderNumber }).waitFor();
+  assert.equal(await admin.page.evaluate(() => window.__xss), 0);
+  await admin.page.getByRole('link', { name: poisonedOrder.orderNumber }).click();
+  await admin.page.getByRole('button', { name: 'Mark confirmed' }).waitFor();
+  assert.match(await admin.page.locator('.admin-route-content').innerText(), /Headphones/);
+  await admin.page.getByRole('button', { name: 'Mark confirmed' }).click();
+  await admin.page.getByText('Marked confirmed.').waitFor();
+  await admin.page.locator('.admin-search-trigger').click();
+  await admin.page.getByPlaceholder(/Search pages, products/).fill('danger');
+  await admin.page.getByText(`Travel case ${xss}`, { exact: true }).waitFor();
+  assert.equal(await admin.page.evaluate(() => window.__xss), 0);
+  assert.equal(await admin.page.locator('[onerror],[onload]').count(), 0);
+  await admin.context.close();
+});
+
 test('guest auth views preserve route context, remain interactive, and recover from offline failures', async () => {
   const { context, page } = await makePage({ fail: new Map([['POST /api/auth/forgot', 'offline']]) });
   await open(page, '/products/travel-case?auth=signin');
@@ -134,6 +202,85 @@ test('guest auth views preserve route context, remain interactive, and recover f
   assert.equal(new URL(page.url()).pathname, '/products/travel-case');
   assert.equal(new URL(page.url()).searchParams.has('auth'), false);
   await context.close();
+});
+
+test('auth email stays stable across typing, paste, autofill, composition, view changes, and failure', async () => {
+  const { context, page } = await makePage({ fail: new Map([['POST /api/auth/forgot', 422]]) });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, '/?auth=signin');
+  const email = page.locator('.auth-modal-view input[name="email"]');
+  await email.fill('typedqa@gmail.com');
+  assert.equal(await email.inputValue(), 'typedqa@gmail.com');
+
+  await page.evaluate(() => navigator.clipboard.writeText('pasteqa@gmail.com'));
+  await email.click();
+  await email.press('Control+A');
+  await email.press('Control+V');
+  assert.equal(await email.inputValue(), 'pasteqa@gmail.com');
+
+  await page.evaluate(() => {
+    const input = document.querySelector('.auth-modal-view input[name="email"]');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setValue.call(input, 'autofillqa@gmail.com');
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: 'autofillqa@gmail.com' }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  assert.equal(await email.inputValue(), 'autofillqa@gmail.com');
+
+  await page.evaluate(() => {
+    const input = document.querySelector('.auth-modal-view input[name="email"]');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+    setValue.call(input, 'imeqa@gmail.com');
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'imeqa@gmail.com', isComposing: true }));
+    input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'imeqa@gmail.com' }));
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromComposition', data: 'imeqa@gmail.com' }));
+  });
+  assert.equal(await email.inputValue(), 'imeqa@gmail.com');
+  await page.getByRole('link', { name: 'Create account' }).first().click();
+  const registerEmail = page.locator('.auth-modal-view input[name="email"]');
+  await page.getByRole('heading', { name: 'Create an account' }).waitFor();
+  assert.equal(await registerEmail.inputValue(), 'imeqa@gmail.com');
+  await page.locator('.auth-modal-links').getByRole('link', { name: 'Forgot password' }).click();
+  const forgotEmail = page.locator('.auth-modal-view input[name="email"]');
+  await page.getByRole('heading', { name: 'Reset password' }).waitFor();
+  assert.equal(await forgotEmail.inputValue(), 'imeqa@gmail.com');
+  await forgotEmail.fill('preservedqa@gmail.com');
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await page.locator('#forgot-email-error').filter({ hasText: 'Check the email and try again.' }).waitFor();
+  assert.equal(await forgotEmail.inputValue(), 'preservedqa@gmail.com');
+  await context.close();
+});
+
+test('auth modal, cart drawer, and checkout fit the supported viewport matrix', async () => {
+  const { context, page } = await makePage();
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/?auth=signin');
+    const modal = page.getByRole('dialog', { name: 'Sign in' });
+    await modal.waitFor();
+    let rect = await modal.boundingBox();
+    assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width + 1, `auth modal fits at ${width}px: ${JSON.stringify(rect)}`);
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+  }
+  await context.close();
+
+  for (const width of [390, 768, 1024, 1440]) {
+    const signedIn = await makePage({ role: 'customer', seededCart: false });
+    const cartPage = signedIn.page;
+    await cartPage.setViewportSize({ width, height: 900 });
+    await open(cartPage, '/shop');
+    await cartPage.getByRole('button', { name: 'Add to cart' }).first().click();
+    const drawer = cartPage.getByRole('dialog', { name: 'Shopping cart' });
+    await drawer.waitFor();
+    await cartPage.waitForTimeout(300);
+    const drawerRect = await drawer.boundingBox();
+    assert.ok(drawerRect && drawerRect.x >= 0 && drawerRect.x + drawerRect.width <= width + 1, `cart drawer fits at ${width}px: ${JSON.stringify(drawerRect)}`);
+    await cartPage.getByRole('button', { name: /checkout/i }).click();
+    await cartPage.getByRole('heading', { name: 'Checkout' }).waitFor();
+    assert.ok(await cartPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `checkout has no horizontal overflow at ${width}px`);
+    await signedIn.context.close();
+  }
 });
 
 test('signed-in cart opens after shop add, checkout handles conflict with values preserved', async () => {
@@ -183,6 +330,20 @@ test('admin route renders customer denial and admin palette; navigation remains 
   await allowed.page.getByRole('dialog', { name: 'Search admin workspace' }).waitFor({ state: 'detached' });
   assert.equal(await allowed.page.locator('body').innerText().then((text) => /\b(undefined|null|NaN|\[object Object\])\b/.test(text)), false);
   await allowed.context.close();
+});
+
+test('command palette discards stale search responses after rapid typing', async () => {
+  const { context, page } = await makePage({ role: 'admin', adminSearchRace: true });
+  await open(page, '/admin');
+  await page.locator('.admin-search-trigger').click();
+  const search = page.getByPlaceholder(/Search pages, products/);
+  await search.fill('slow');
+  await page.waitForTimeout(300);
+  await search.fill('fast');
+  await page.getByText('Fast fresh result', { exact: true }).waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(await page.getByText('Slow stale result', { exact: true }).count(), 0);
+  await context.close();
 });
 
 test('offline product fetch has a retry path and route/query deep links do not render raw errors', async () => {
