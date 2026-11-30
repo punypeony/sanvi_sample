@@ -25,7 +25,7 @@ export default function OrderLookupView() {
   }
 
   return (
-    <article className="route-page auth-page">
+    <article className="route-page auth-page auth-lookup-page">
       <p className="route-kicker">Order status</p>
       <h1>Find your order</h1>
       <p className="route-lead">Enter the order number and the email used at checkout.</p>
