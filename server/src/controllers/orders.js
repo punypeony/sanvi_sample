@@ -1,4 +1,4 @@
-import { placeOrder } from '../services/orders.js';
+import { lookupOrder, placeOrder } from '../services/orders.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const create = asyncHandler(async (req, res) => {
@@ -8,4 +8,8 @@ export const create = asyncHandler(async (req, res) => {
     ...req.validated.body,
   });
   res.status(created ? 201 : 200).json(order);
+});
+
+export const lookup = asyncHandler(async (req, res) => {
+  res.json(await lookupOrder(req.validated.body.orderNumber, req.validated.body.email));
 });

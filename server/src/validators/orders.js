@@ -28,3 +28,8 @@ export const createSchema = envelope(z.object({
   })).min(1).max(30),
   shippingAddress: address,
 }));
+
+export const lookupSchema = envelope(z.object({
+  orderNumber: z.string().trim().min(4).max(40),
+  email: z.string().trim().max(254).pipe(z.email({ error: 'Invalid email' })),
+}));

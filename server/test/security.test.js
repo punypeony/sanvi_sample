@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import request from 'supertest';
 
@@ -37,6 +38,19 @@ test('helmet sets the baseline response headers', async () => {
   assert.equal(res.headers['x-powered-by'], undefined);
   assert.match(String(res.headers['referrer-policy']), /no-referrer/);
   assert.match(String(res.headers['content-security-policy']), /default-src/);
+});
+
+test('production session cookies include Secure, HttpOnly and SameSite=Lax', () => {
+  const script = "const { sessionCookieOptions } = await import('./src/utils/session.js'); console.log(JSON.stringify(sessionCookieOptions()));";
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: { ...process.env, NODE_ENV: 'production', SESSION_SECRET: 'test-secret-test-secret-test-secret' },
+    encoding: 'utf8',
+  });
+  const options = JSON.parse(output.trim().split(/\r?\n/).at(-1));
+  assert.equal(options.secure, true);
+  assert.equal(options.httpOnly, true);
+  assert.equal(options.sameSite, 'Lax');
 });
 
 test('database outage returns the standard unavailable response before checkout handling', async () => {

@@ -9,6 +9,7 @@
     "dev:api": "npm run dev --prefix server",
     "seed": "npm run seed --prefix server",
     "test": "npm test --prefix server",
+    "test:browser": "node --test e2e/batchB.test.js",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
@@ -38,6 +39,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.13.0",
+    "playwright": "^1.65.1",
     "vite": "^8.3.6"
   }
 }

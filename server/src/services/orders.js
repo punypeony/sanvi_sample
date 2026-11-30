@@ -213,3 +213,9 @@ export async function getOwnedOrder(user, orderNumber) {
   if (!owns) throw new HttpError(404, 'Order not found.');
   return toPublicOrder(order);
 }
+
+export async function lookupOrder(orderNumber, email) {
+  const order = await Order.findOne({ orderNumber, email: email.trim().toLowerCase() });
+  if (!order) throw new HttpError(404, 'Order not found. Check the order number and email and try again.');
+  return toPublicOrder(order);
+}

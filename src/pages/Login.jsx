@@ -5,18 +5,8 @@ import { api } from '../api/client';
 import { AuthCard } from '../components/AuthCard';
 import { useAccount } from '../auth/account';
 import { adoptUser } from '../cart/useCart';
+import { safeReturnTarget } from '../auth/returnTarget';
 import PageReady from './PageReady';
-
-function safeNext(value, fallback) {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback;
-  try {
-    const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin) return fallback;
-    parsed.searchParams.delete('auth');
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  }
-  catch { return fallback; }
-}
 
 export default function Login({ emailValue = '' }) {
   const account = useAccount();
@@ -45,7 +35,7 @@ export default function Login({ emailValue = '' }) {
       cleanSearch.delete('auth');
       const currentPage = `${location.pathname}${cleanSearch.size ? `?${cleanSearch}` : ''}${location.hash}`;
       const returnTarget = location.state?.from || (location.pathname !== '/' ? currentPage : '');
-      navigate(returnTarget ? safeNext(returnTarget, fallback) : fallback, { replace: true });
+      navigate(returnTarget ? safeReturnTarget(returnTarget, fallback) : fallback, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -77,6 +67,7 @@ export default function Login({ emailValue = '' }) {
         <nav className="auth-links" aria-label="More account options">
           <Link to="/register">Create an account</Link>
           <Link to="/forgot">Forgot password</Link>
+          <Link to={{ pathname: location.pathname, search: '?auth=lookup' }} state={location.state}>Find an order</Link>
         </nav>
       </AuthCard>
       <PageReady title="Sign in — SANVI Audio" description="Sign in to your SANVI Audio account." />

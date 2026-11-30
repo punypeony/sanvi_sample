@@ -9,9 +9,10 @@ const views = {
   register: lazy(() => import('../pages/Register')),
   forgot: lazy(() => import('../pages/Forgot')),
   reset: lazy(() => import('../pages/Reset')),
+  lookup: lazy(() => import('../pages/OrderLookupView')),
 };
 const validViews = new Set(Object.keys(views));
-const titles = { signin: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'Reset password' };
+const titles = { signin: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'Reset password', lookup: 'Find your order' };
 
 export default function AuthModal() {
   const [params, setParams] = useSearchParams();
@@ -24,13 +25,6 @@ export default function AuthModal() {
   const [emailValue, setEmailValue] = useState('');
   const view = params.get('auth');
   const open = validViews.has(view);
-
-  useEffect(() => {
-    if (view !== 'lookup') return;
-    const next = new URLSearchParams(params);
-    next.set('auth', 'signin');
-    setParams(next, { replace: true, state: location.state });
-  }, [location.state, params, setParams, view]);
 
   useEffect(() => {
     if (!open || account.data) return undefined;
@@ -159,9 +153,10 @@ export default function AuthModal() {
         const form = event.target.closest?.('form');
         if (form && event.target.matches?.('button[type="submit"], input[type="submit"]')) form.dataset.dirty = 'true';
         switchView(event);
-      }} onInputCapture={(event) => {
+      }} onInputCapture={() => {
         const form = dialogRef.current?.querySelector('form');
         if (form) form.dataset.dirty = 'true';
+      }} onBlurCapture={(event) => {
         if (event.target.name === 'email') setEmailValue(event.target.value);
       }}>
         <button className="auth-modal-close" type="button" aria-label="Close dialog" onClick={close}>×</button>
@@ -176,6 +171,7 @@ export default function AuthModal() {
             {view !== 'register' ? <Link to={viewTarget('register')} state={location.state}>Create account</Link> : null}
             {view !== 'forgot' && view !== 'reset' ? <Link to={viewTarget('forgot')} state={location.state}>Forgot password</Link> : null}
             {view === 'reset' ? <Link to={viewTarget('forgot')} state={location.state}>Request a new link</Link> : null}
+            {view !== 'lookup' ? <Link to={viewTarget('lookup')} state={location.state}>Find an order</Link> : null}
           </nav>
           <h2 id="auth-modal-title" className="sr-only">{titles[view]}</h2>
         </div>

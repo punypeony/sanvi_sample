@@ -4,6 +4,7 @@ import test from 'node:test';
 import { checkoutState } from '../../src/cart/checkoutState.js';
 import { cartLinesForAccount, discardLegacyUnownedCart } from '../../src/cart/cartOwnership.js';
 import { shouldCloseCartForPathChange } from '../../src/cart/cartRoute.js';
+import { safeReturnTarget } from '../../src/auth/returnTarget.js';
 
 const drawer = readFileSync(new URL('../../src/cart/CartDrawer.jsx', import.meta.url), 'utf8');
 const cartDetails = readFileSync(new URL('../../src/cart/CartDetails.jsx', import.meta.url), 'utf8');
@@ -15,6 +16,8 @@ const register = readFileSync(new URL('../../src/pages/Register.jsx', import.met
 const accountAuth = readFileSync(new URL('../../src/auth/account.js', import.meta.url), 'utf8');
 const studio = readFileSync(new URL('../../src/three/Studio.jsx', import.meta.url), 'utf8');
 const modelInspector = readFileSync(new URL('../../src/three/ModelInspector.jsx', import.meta.url), 'utf8');
+const authModal = readFileSync(new URL('../../src/components/AuthModal.jsx', import.meta.url), 'utf8');
+const orderLookupView = readFileSync(new URL('../../src/pages/OrderLookupView.jsx', import.meta.url), 'utf8');
 
 test('cart Checkout is a native keyboard-operable button that navigates before closing', () => {
   assert.match(drawer, /<button type="button" className="cart-checkout" onClick=\{goToCheckout\}/);
@@ -57,6 +60,27 @@ test('sign-out returns to public browsing instead of triggering the protected-ro
   assert.match(accountAuth, /releaseUser\(\);[\s\S]*window\.location\.replace/);
 });
 
+test('guest order lookup is available from the auth modal and checks order number plus email', () => {
+  assert.match(authModal, /lookup: lazy\(\(\) => import\('\.\.\/pages\/OrderLookupView'\)\)/);
+  assert.match(authModal, /Find an order/);
+  assert.doesNotMatch(authModal, /if \(view !== 'lookup'\)[\s\S]*set\('auth', 'signin'\)/);
+  assert.match(orderLookupView, /name="orderNumber"/);
+  assert.match(orderLookupView, /name="email"/);
+  assert.match(orderLookupView, /api\('\/api\/orders\/lookup'/);
+});
+
+test('auth return targets reject external, encoded and javascript redirects', () => {
+  const origin = 'http://localhost:5173';
+  const fallback = '/account';
+  for (const target of [
+    '//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)',
+    '/%2f%2fevil.com', '/%252f%252fevil.com', '/%5cevil.com',
+  ]) {
+    assert.equal(safeReturnTarget(target, fallback, origin), fallback, target);
+  }
+  assert.equal(safeReturnTarget('/product/noir?color=maroon&auth=signin#details', fallback, origin), '/product/noir?color=maroon#details');
+});
+
 test('route and 3D failures render usable recovery controls instead of blank fallbacks', () => {
   assert.match(app, /class SafeView extends Component/);
   assert.match(app, /This page could not load/);
@@ -66,6 +90,7 @@ test('route and 3D failures render usable recovery controls instead of blank fal
   assert.match(modelInspector, /Suspense fallback=\{<mesh>/);
   assert.match(modelInspector, /Product preview unavailable/);
   assert.match(modelInspector, /setSceneAttempt\(\(attempt\) => attempt \+ 1\)/);
+  assert.match(modelInspector, /useGLTF\.clear\(MODEL_URL\)/);
   assert.doesNotMatch(modelInspector, /Suspense fallback=\{null\}/);
 });
 

@@ -9,7 +9,7 @@ function assertClean(value) {
   }
   if (!value || typeof value !== 'object') return;
   for (const key of Object.keys(value)) {
-    if (key.startsWith('$') || key.includes('.') || BLOCKED.has(key)) {
+    if (key.includes('$') || key.includes('.') || BLOCKED.has(key)) {
       throw new HttpError(400, 'Invalid request field');
     }
     assertClean(value[key]);

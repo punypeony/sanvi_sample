@@ -3,6 +3,12 @@
 
 let csrfToken = '';
 
+function networkFailure() {
+  const error = new Error('We could not reach the server. Check your connection and try again.');
+  error.code = 'NETWORK_ERROR';
+  return error;
+}
+
 function friendlyError(data, status) {
   const error = data?.error;
   const code = error && typeof error === 'object' ? error.code : '';
@@ -22,7 +28,12 @@ function friendlyError(data, status) {
 }
 
 async function readToken() {
-  const response = await fetch('/api/auth/csrf', { credentials: 'include' });
+  let response;
+  try {
+    response = await fetch('/api/auth/csrf', { credentials: 'include' });
+  } catch {
+    throw networkFailure();
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.token) {
     const error = new Error(friendlyError(data, response.status) || 'The session check failed.');
@@ -44,11 +55,19 @@ export async function api(path, options = {}, retry = true) {
     headers.set('x-csrf-token', csrfToken || await readToken());
   }
 
-  const response = await fetch(path, { ...options, method, headers, credentials: 'include' });
+  let response;
+  try {
+    response = await fetch(path, { ...options, method, headers, credentials: 'include' });
+  } catch {
+    throw networkFailure();
+  }
   const data = await response.json().catch(() => ({}));
   if (response.status === 403 && retry && /csrf/i.test(data.error?.message || data.error || '')) {
     csrfToken = '';
     return api(path, options, false);
+  }
+  if (response.status === 401 && method !== 'GET' && method !== 'HEAD') {
+    window.dispatchEvent(new Event('sanvi:auth-required'));
   }
   if (!response.ok) {
     const error = new Error(friendlyError(data, response.status));

@@ -75,6 +75,7 @@ export const uploadImage = asyncHandler(async (req, res) => {
   const product = await addProductImage({
     id: req.params.id,
     buffer: req.file?.buffer,
+    mimeType: req.file?.mimetype,
     actorId: req.user._id,
   });
   res.status(201).json({ product });

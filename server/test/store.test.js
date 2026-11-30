@@ -17,6 +17,8 @@ const { connectDb, disconnectDb, startDbMonitor, stopDbMonitor } = await import(
 const { Order } = await import('../src/models/Order.js');
 const { Product } = await import('../src/models/Product.js');
 const { User } = await import('../src/models/User.js');
+const { Cart } = await import('../src/models/Cart.js');
+const { Review } = await import('../src/models/Review.js');
 const { hashPassword } = await import('../src/utils/password.js');
 
 const app = createApp();
@@ -117,17 +119,59 @@ test('register requires Gmail, canonicalizes uniqueness, and login stays generic
     .post('/api/auth/register')
     .set('x-csrf-token', session.token)
     .send({
-      name: 'New Buyer',
+      name: '<img src=x onerror=alert(1)>',
       email: '  New.Buyer@gmail.com  ',
       password: 'register-password-1',
       role: 'admin',
+      isActive: false,
+      canonicalEmail: 'attacker@gmail.com',
+      passwordHash: 'attacker-controlled-hash',
+      createdAt: '2000-01-01T00:00:00.000Z',
     });
   assert.equal(created.status, 201);
   assert.equal(created.body.role, 'customer');
   assert.equal(Object.hasOwn(created.body, 'passwordHash'), false);
   const stored = await User.findById(created.body.id).lean();
+  assert.equal(stored.name, '<img src=x onerror=alert(1)>');
   assert.equal(stored.email, 'new.buyer@gmail.com');
   assert.equal(stored.canonicalEmail, 'newbuyer@gmail.com');
+  assert.equal(stored.isActive, true);
+  assert.notEqual(stored.passwordHash, 'attacker-controlled-hash');
+
+  const profileBefore = stored.passwordHash;
+  const profile = await session.client.patch('/api/account').set('x-csrf-token', session.token).send({
+    name: 'Updated Buyer',
+    addresses: [{ label: 'Home', line1: '1 Main', city: '<script>alert(1)</script>', region: 'Cebu', postal: '6000', country: 'Philippines', role: 'admin', userId: 'attacker' }],
+    role: 'admin', isActive: false, canonicalEmail: 'other@gmail.com', passwordHash: 'attacker-controlled-hash',
+  });
+  assert.equal(profile.status, 200);
+  const profileStored = await User.findById(created.body.id).lean();
+  assert.equal(profileStored.role, 'customer');
+  assert.equal(profileStored.isActive, true);
+  assert.equal(profileStored.canonicalEmail, 'newbuyer@gmail.com');
+  assert.equal(profileStored.passwordHash, profileBefore);
+  assert.equal(profileStored.addresses[0].role, undefined);
+  assert.equal(profileStored.addresses[0].userId, undefined);
+  assert.equal(profileStored.addresses[0].city, '<script>alert(1)</script>');
+
+  const cartSync = await session.client.put('/api/cart').set('x-csrf-token', session.token).send({
+    lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 2, price: 0, userId: 'attacker', stockCommitted: true }],
+    userId: 'attacker', role: 'admin',
+  });
+  assert.equal(cartSync.status, 200);
+  const storedCart = await Cart.findOne({ userId: created.body.id }).lean();
+  assert.equal(storedCart.lines[0].price, undefined);
+  assert.equal(storedCart.lines[0].userId, undefined);
+
+  const review = await session.client.post('/api/products/priced-cable/reviews').set('x-csrf-token', session.token).send({
+    rating: 5, text: '"><svg onload=alert(1)>', approved: true, status: 'approved', userId: 'attacker', createdAt: '2000-01-01T00:00:00.000Z',
+  });
+  assert.equal(review.status, 201);
+  const storedReview = await Review.findOne({ id: review.body.id }).lean();
+  assert.equal(String(storedReview.userId), created.body.id);
+  assert.equal(storedReview.status, 'pending');
+  assert.equal(storedReview.text, '"><svg onload=alert(1)>');
+  assert.equal(storedReview.approved, undefined);
 
   const collision = await session.client
     .post('/api/auth/register')
@@ -236,6 +280,11 @@ test('the shop list hides archived products and can filter', async () => {
   assert.equal(ids.includes('hidden-item'), false);
   const filtered = await request(app).get('/api/products?category=accessories&max=50');
   assert.deepEqual(filtered.body.products.map((item) => item.id), ['priced-cable']);
+  const literal = await request(app).get('/api/products?q=%2E%2A');
+  assert.equal(literal.status, 200);
+  assert.deepEqual(literal.body.products, []);
+  const longSearch = await request(app).get(`/api/products?q=${'a'.repeat(81)}`);
+  assert.equal(longSearch.status, 400);
 });
 
 test('COD ignores client prices and stores only the normalized method and phone', async () => {
@@ -250,8 +299,10 @@ test('COD ignores client prices and stores only the normalized method and phone'
       phone: '09 1712 34567',
       paymentMethod: 'cod',
       legacyPaymentInput: 'must-not-persist',
+      status: 'delivered', paymentStatus: 'paid', stockCommitted: false,
+      userId: 'attacker', shipping: 0, total: 0, createdAt: '2000-01-01T00:00:00.000Z',
       lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1, unitPrice: 1 }],
-      shippingAddress: shippingAddress(),
+      shippingAddress: { ...shippingAddress(), name: '"><svg onload=alert(1)>' },
     });
   assert.equal(res.status, 201);
   assert.equal(res.body.items[0].unitPrice, 19);
@@ -262,7 +313,12 @@ test('COD ignores client prices and stores only the normalized method and phone'
   assert.equal(stored.phone, '+639171234567');
   assert.equal(stored.paymentMethod, 'cod');
   assert.equal(stored.paymentStatus, 'pending');
+  assert.equal(stored.shippingAddress.name, '"><svg onload=alert(1)>');
   assert.equal(stored.paidAt, null);
+  assert.equal(stored.status, 'pending');
+  assert.equal(stored.stockCommitted, true);
+  assert.equal(stored.userId, undefined);
+  assert.notEqual(stored.createdAt.toISOString(), '2000-01-01T00:00:00.000Z');
   assert.equal(stored.schema.path('payment'), undefined);
   assert.equal(JSON.stringify(stored.toObject()).includes('must-not-persist'), false);
   const after = await Product.findOne({ id: 'priced-cable' });
@@ -277,7 +333,7 @@ test('COD ignores client prices and stores only the normalized method and phone'
       phone: '09171234567',
       paymentMethod: 'cod',
       lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }],
-      shippingAddress: shippingAddress(),
+      shippingAddress: { ...shippingAddress(), name: '"><svg onload=alert(1)>' },
     });
   assert.equal(again.status, 200);
   assert.equal(again.body.orderNumber, res.body.orderNumber);
@@ -307,9 +363,50 @@ test('COD rejects tampered methods and invalid Philippine phone numbers', async 
     .set('idempotency-key', 'invalid-phone-key')
     .send({ ...base, paymentMethod: 'cod', phone: '5551234' });
   assert.equal(badPhone.status, 422);
+  const badAddress = await session.client.post('/api/orders').set('x-csrf-token', session.token)
+    .set('idempotency-key', 'invalid-address-key')
+    .send({ ...base, paymentMethod: 'cod', shippingAddress: { ...shippingAddress(), line1: '   ' } });
+  assert.equal(badAddress.status, 422);
   const after = await Product.findOne({ id: 'priced-cable' });
   assert.equal(after.colorways[0].stockCount, before.colorways[0].stockCount);
   assert.equal(await Order.countDocuments({ email: 'guest.cod@example.com' }), 0);
+});
+
+test('checkout rejects unavailable products and bad idempotency keys, and merges duplicate lines to the cap', async () => {
+  const session = await agent();
+  const base = {
+    email: 'input.audit@example.com', phone: '09171234567', paymentMethod: 'cod',
+    shippingAddress: shippingAddress(),
+  };
+  const unavailable = [
+    [{ productId: 'missing-product', colorId: 'black', quantity: 1 }],
+    [{ productId: 'hidden-item', colorId: 'black', quantity: 1 }],
+    [{ productId: 'priced-cable', colorId: 'not-a-color', quantity: 1 }],
+  ];
+  for (const [index, lines] of unavailable.entries()) {
+    const response = await session.client.post('/api/orders').set('x-csrf-token', session.token)
+      .set('idempotency-key', `unavailable-${index}-key`).send({ ...base, lines });
+    assert.equal(response.status, 400);
+  }
+
+  for (const key of ['short', '-1', 'x'.repeat(81), 'x'.repeat(1000)]) {
+    const response = await session.client.post('/api/orders').set('x-csrf-token', session.token)
+      .set('idempotency-key', key).send({ ...base, lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }] });
+    assert.equal(response.status, 400, key.length.toString());
+    assert.equal(response.body.error.message, 'Missing idempotency key.');
+  }
+
+  const duplicated = await session.client.post('/api/orders').set('x-csrf-token', session.token)
+    .set('idempotency-key', 'duplicate-lines-cap-key').send({
+      ...base,
+      lines: [
+        { productId: 'priced-cable', colorId: 'black', quantity: 7 },
+        { productId: 'priced-cable', colorId: 'black', quantity: 7 },
+      ],
+    });
+  assert.equal(duplicated.status, 201);
+  assert.equal(duplicated.body.items.length, 1);
+  assert.equal(duplicated.body.items[0].quantity, 9);
 });
 
 test('two orders cannot take the last item', async () => {
@@ -368,7 +465,7 @@ test('money uses integer cents at fractional price and shipping threshold edges'
   product.colorways[0].price = original; await product.save();
 });
 
-test('guest checkout remains available, but guest order lookup and attachment are removed', async () => {
+test('guest order lookup requires both order number and matching email and is rate limited', async () => {
   const session = await agent();
   const placed = await session.client
     .post('/api/orders')
@@ -385,11 +482,40 @@ test('guest checkout remains available, but guest order lookup and attachment ar
   assert.equal(placed.body.shipping, 0);
   assert.equal(placed.body.total, 57);
 
-  const lookup = await session.client
+  const matching = await session.client
     .post('/api/orders/lookup')
     .set('x-csrf-token', session.token)
-    .send({ orderNumber: placed.body.orderNumber, email: 'guest.attach@gmail.com' });
-  assert.equal(lookup.status, 404);
+    .send({ orderNumber: placed.body.orderNumber, email: ' GUEST.ATTACH@gmail.com ' });
+  assert.equal(matching.status, 200);
+  assert.equal(matching.body.orderNumber, placed.body.orderNumber);
+
+  const measure = async (call) => {
+    const started = process.hrtime.bigint();
+    const response = await call;
+    return { response, ms: Number(process.hrtime.bigint() - started) / 1e6 };
+  };
+  const [mismatchResult, unknownResult] = await Promise.all([
+    measure(session.client.post('/api/orders/lookup').set('x-csrf-token', session.token).set('x-forwarded-for', '203.0.113.40')
+      .send({ orderNumber: placed.body.orderNumber, email: 'wrong.person@gmail.com' })),
+    measure(session.client.post('/api/orders/lookup').set('x-csrf-token', session.token).set('x-forwarded-for', '203.0.113.41')
+      .send({ orderNumber: 'NOIR-not-a-real-order', email: 'guest.attach@gmail.com' })),
+  ]);
+  const { response: mismatchCompare } = mismatchResult;
+  const { response: unknownCompare } = unknownResult;
+  assert.equal(mismatchCompare.status, 404);
+  assert.deepEqual(mismatchCompare.body, unknownCompare.body);
+  const comparableHeaders = (response) => Object.fromEntries(Object.entries(response.headers)
+    .filter(([key]) => !['date', 'connection', 'content-length', 'transfer-encoding'].includes(key)));
+  assert.deepEqual(comparableHeaders(mismatchCompare), comparableHeaders(unknownCompare));
+  assert.ok(Math.abs(mismatchResult.ms - unknownResult.ms) < 250,
+    `miss timing differed by ${Math.abs(mismatchResult.ms - unknownResult.ms).toFixed(1)} ms`);
+
+  const mismatched = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token)
+    .send({ orderNumber: placed.body.orderNumber, email: 'other@gmail.com' });
+  const unknown = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token)
+    .send({ orderNumber: 'NOIR-does-not-exist', email: 'guest.attach@gmail.com' });
+  assert.equal(mismatched.status, 404);
+  assert.deepEqual(mismatched.body, unknown.body);
 
   const registered = await session.client
     .post('/api/auth/register')
@@ -403,6 +529,42 @@ test('guest checkout remains available, but guest order lookup and attachment ar
   assert.equal(attached.status, 404);
   const list = await session.client.get('/api/account/orders');
   assert.equal(list.body.orders.length, 0);
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const allowed = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token).set('x-forwarded-for', '203.0.113.11')
+      .send({ orderNumber: `NOIR-missing-${attempt}`, email: 'nobody@gmail.com' });
+    assert.equal(allowed.status, 404);
+  }
+  const limited = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token).set('x-forwarded-for', '203.0.113.11')
+    .send({ orderNumber: 'NOIR-missing-final', email: 'nobody@gmail.com' });
+  assert.equal(limited.status, 429);
+  assert.deepEqual(limited.body, { error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+  const otherIp = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token).set('x-forwarded-for', '203.0.113.12')
+    .send({ orderNumber: 'NOIR-missing', email: 'nobody@gmail.com' });
+  assert.equal(otherIp.status, 404);
+});
+
+test('wrong-email lookups for one order are throttled across distinct IPs', async () => {
+  const session = await agent();
+  const placed = await session.client.post('/api/orders').set('x-csrf-token', session.token)
+    .set('idempotency-key', 'order-number-limit-key')
+    .send({
+      email: 'per-order-limit@gmail.com', phone: '09171234567', paymentMethod: 'cod',
+      lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }], shippingAddress: shippingAddress(),
+    });
+  assert.equal(placed.status, 201);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const result = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token)
+      .set('x-forwarded-for', `203.0.114.${attempt + 1}`)
+      .send({ orderNumber: placed.body.orderNumber, email: `wrong${attempt}@gmail.com` });
+    assert.equal(result.status, 404);
+  }
+  const throttled = await session.client.post('/api/orders/lookup').set('x-csrf-token', session.token)
+    .set('x-forwarded-for', '203.0.114.4')
+    .send({ orderNumber: placed.body.orderNumber, email: 'another.wrong@gmail.com' });
+  assert.equal(throttled.status, 429);
+  assert.deepEqual(throttled.body, { error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
 });
 
 test('each signed-in account reads and writes only its own cart', async () => {
@@ -429,6 +591,58 @@ test('each signed-in account reads and writes only its own cart', async () => {
 
   const firstCart = await first.client.get('/api/cart');
   assert.deepEqual(firstCart.body.lines, [{ productId: 'priced-cable', colorId: 'black', quantity: 2 }]);
+});
+
+test('account order reads stay scoped to the signed-in user', async () => {
+  async function register(name, email, password) {
+    const session = await agent();
+    const result = await session.client.post('/api/auth/register').set('x-csrf-token', session.token)
+      .send({ name, email, password });
+    assert.equal(result.status, 201);
+    return session;
+  }
+  const userA = await register('Order Owner A', 'order.owner.a@gmail.com', 'owner-a-password-123');
+  const userB = await register('Order Owner B', 'order.owner.b@gmail.com', 'owner-b-password-123');
+  await Product.create({
+    id: 'idor-order-product', slug: 'idor-order-product', name: 'IDOR order product', tagline: 'Order scope fixture.', price: 10,
+    category: 'accessories', featured: false, flagship: false, active: true, placeholder: true, rating: 0, reviewCount: 0,
+    colorways: [{ id: 'black', name: 'Black', price: 10, stockCount: 10, stock: 'in_stock' }],
+  });
+  const profileB = await userB.client.patch('/api/account').set('x-csrf-token', userB.token).send({
+    name: 'Changed Owner B', userId: 'attacker', addresses: [{
+      label: 'Home', line1: '22 Owner B Road', city: 'Cebu', region: 'Cebu', postal: '6000', country: 'Philippines',
+    }],
+  });
+  assert.equal(profileB.status, 200);
+  assert.equal((await userB.client.get('/api/auth/me')).body.name, 'Changed Owner B');
+  const profileA = await userA.client.get('/api/auth/me');
+  assert.equal(profileA.body.name, 'Order Owner A');
+  assert.deepEqual(profileA.body.addresses, []);
+  const body = (email) => ({
+    email, phone: '09171234567', paymentMethod: 'cod',
+    lines: [{ productId: 'idor-order-product', colorId: 'black', quantity: 1 }],
+    shippingAddress: shippingAddress(),
+  });
+  const orderA = await userA.client.post('/api/orders').set('x-csrf-token', userA.token)
+    .set('idempotency-key', 'idor-order-owner-a').send(body('order.owner.a@gmail.com'));
+  const orderB = await userB.client.post('/api/orders').set('x-csrf-token', userB.token)
+    .set('idempotency-key', 'idor-order-owner-b').send(body('order.owner.b@gmail.com'));
+  assert.equal(orderA.status, 201);
+  assert.equal(orderB.status, 201, JSON.stringify(orderB.body));
+
+  const reviewA = await userA.client.post('/api/products/priced-cable/reviews').set('x-csrf-token', userA.token)
+    .send({ rating: 5, text: 'Private pending review' });
+  assert.equal(reviewA.status, 201);
+  assert.equal((await userB.client.get('/api/products/priced-cable/reviews')).body.reviews.length, 0);
+  assert.equal((await userB.client.patch(`/api/products/priced-cable/reviews/${reviewA.body.id}`).set('x-csrf-token', userB.token)
+    .send({ status: 'approved' })).status, 404);
+
+  const listB = await userB.client.get('/api/account/orders');
+  assert.deepEqual(listB.body.orders.map((order) => order.orderNumber), [orderB.body.orderNumber]);
+  assert.equal((await userB.client.get(`/api/account/orders/${orderA.body.orderNumber}`)).status, 404);
+  assert.equal((await userB.client.get(`/api/account/orders/${orderB.body.orderNumber}?userId=${orderA.body.userId || 'victim'}`)).status, 200);
+  assert.equal((await userA.client.get(`/api/account/orders/${orderA.body.orderNumber}`)).status, 200);
+  await Product.deleteOne({ id: 'idor-order-product' });
 });
 
 test('database monitor reconnects automatically after a connection drop', async () => {

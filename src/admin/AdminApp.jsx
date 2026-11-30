@@ -44,8 +44,17 @@ function usePaper() {
 function Gate({ children }) {
   const [user, setUser] = useState(undefined);
   const location = useLocation();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const signOut = useSignOut();
+  useEffect(() => {
+    const onAuthRequired = () => {
+      client.setQueryData(['account'], null);
+      navigate('/?auth=signin', { state: { from: `${location.pathname}${location.search}${location.hash}` } });
+    };
+    window.addEventListener('sanvi:auth-required', onAuthRequired);
+    return () => window.removeEventListener('sanvi:auth-required', onAuthRequired);
+  }, [client, location, navigate]);
   useEffect(() => {
     let live = true;
     api('/api/auth/me').then((next) => { if (live) setUser(next); }).catch(() => {

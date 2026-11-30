@@ -243,11 +243,11 @@ export async function updateProduct(id, body, actorId) {
   return doc.toObject();
 }
 
-export async function addProductImage({ id, buffer, actorId }) {
+export async function addProductImage({ id, buffer, mimeType, actorId }) {
   const doc = await Product.findOne({ id });
   if (!doc) throw new HttpError(404, 'Product not found.');
   if (!buffer) throw new HttpError(400, 'Choose an image.');
-  const saved = await saveImage(buffer);
+  const saved = await saveImage(buffer, mimeType);
   if (!saved) throw new HttpError(400, 'Upload a JPEG, PNG, or WebP image.');
   doc.images.push({
     id: saved.filename.replace(/\.[^.]+$/, ''),

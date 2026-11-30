@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { randomBytes } from 'node:crypto';
+import { AdminRosterLock } from '../models/AdminRosterLock.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { Cart } from '../models/Cart.js';
 import { Order } from '../models/Order.js';
@@ -13,6 +15,34 @@ import { recordAudit } from './audit.js';
 
 const staleMessage = 'This user was changed by someone else, reload';
 const duplicateMessage = 'An account with this Gmail already exists';
+
+async function withAdminRosterLock(operation) {
+  const token = randomBytes(16).toString('hex');
+  let acquired = false;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const now = new Date();
+    try {
+      const lock = await AdminRosterLock.findOneAndUpdate(
+        { _id: 'active-admin-roster', expiresAt: { $lte: now } },
+        { $set: { token, expiresAt: new Date(now.getTime() + 60_000) } },
+        { upsert: true, returnDocument: 'after' },
+      );
+      if (lock?.token === token) {
+        acquired = true;
+        break;
+      }
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  if (!acquired) throw new HttpError(503, 'User management is busy. Try again.');
+  try {
+    return await operation();
+  } finally {
+    await AdminRosterLock.deleteOne({ _id: 'active-admin-roster', token });
+  }
+}
 
 function summary(user) {
   return `name=${user.name}; email=${user.email}; role=${user.role}; active=${user.isActive}`;
@@ -127,7 +157,7 @@ export async function createUser(body, actorId) {
   return { user: publicUser(user), generatedPassword };
 }
 
-export async function updateUser({ id, body, actor }) {
+async function updateUserLocked({ id, body, actor }) {
   const user = await findVersioned(id, body.expectedUpdatedAt);
   const self = String(user._id) === String(actor._id);
   if (self && (body.role !== user.role || body.isActive !== user.isActive)) {
@@ -150,9 +180,13 @@ export async function updateUser({ id, body, actor }) {
     { returnDocument: 'after', runValidators: true },
   );
   if (!next) throw new HttpError(409, staleMessage, undefined, 'STALE_USER');
-  if (!next.isActive || next.role !== 'admin') await Session.deleteMany({ userId: next._id });
+  if (body.role !== user.role || !next.isActive) await Session.deleteMany({ userId: next._id });
   await recordAudit({ actorId: actor._id, action: 'user.update', target: `user:${next._id}`, before, after: summary(next) });
   return { user: publicUser(next) };
+}
+
+export async function updateUser(input) {
+  return withAdminRosterLock(() => updateUserLocked(input));
 }
 
 export async function resetUserPassword({ id, expectedUpdatedAt, actorId }) {
@@ -168,7 +202,7 @@ export async function resetUserPassword({ id, expectedUpdatedAt, actorId }) {
   return { generatedPassword };
 }
 
-export async function deleteUser({ id, body, actor }) {
+async function deleteUserLocked({ id, body, actor }) {
   const user = await findVersioned(id, body.expectedUpdatedAt);
   if (String(user._id) === String(actor._id)) throw new HttpError(409, 'You cannot delete your own account.', undefined, 'SELF_DELETE');
   if (normalizeEmail(body.email) !== user.email) throw new HttpError(422, 'Type the user email exactly to confirm deletion.');
@@ -202,4 +236,8 @@ export async function deleteUser({ id, body, actor }) {
   ]);
   await recordAudit({ actorId: actor._id, action: 'user.delete', target: `user:${idText}`, before, after: deleted });
   return { deleted: true, anonymized: orderCount > 0 };
+}
+
+export async function deleteUser(input) {
+  return withAdminRosterLock(() => deleteUserLocked(input));
 }

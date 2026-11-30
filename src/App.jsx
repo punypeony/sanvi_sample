@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useAccount, useAccountSync } from './auth/account';
 import RequireUser from './auth/RequireUser';
 import { isStoryPath } from './data/products';
@@ -94,6 +95,8 @@ function AdminEntry() {
 
 function Shell() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { pathname } = location;
   const [params, setParams] = useSearchParams();
   const cartOpen = useCartOpen();
@@ -106,6 +109,19 @@ function Shell() {
 
   useSmoothScroll();
   useRouteScroll(pathname);
+
+  useEffect(() => {
+    const onAuthRequired = () => {
+      if (new URLSearchParams(location.search).get('auth') === 'signin') return;
+      queryClient.setQueryData(['account'], null);
+      const from = `${location.pathname}${location.search}${location.hash}`;
+      const next = new URLSearchParams(location.search);
+      next.set('auth', 'signin');
+      navigate(`${location.pathname}?${next.toString()}${location.hash}`, { state: { from } });
+    };
+    window.addEventListener('sanvi:auth-required', onAuthRequired);
+    return () => window.removeEventListener('sanvi:auth-required', onAuthRequired);
+  }, [location, navigate, queryClient]);
 
   useEffect(() => {
     const urlChanged = cartParamOpen !== lastCartParam.current;

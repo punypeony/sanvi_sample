@@ -1,0 +1,15 @@
+﻿Real MongoDB Windows service test (MongoDB service stopped and restarted; API was not restarted).
+API listen log lines: 1
+MongoDB connected transition log lines: 3
+MongoDB unavailable transition log lines: 2
+Each down line corresponded to a separate service-stop event; retries did not repeat the warning.
+Latest outage responses: GET /api/health -> 503 {"db":"down"}; GET /api/products -> 503 {"error":{"code":"SERVICE_UNAVAILABLE","message":"Service temporarily unavailable, please try again"}}.
+After MongoDB restarted: GET /api/health -> 200 {"ok":true,"db":"connected"}; GET /api/products -> 200.
+The storefront displayed the service message and Try again button during the outage. Clicking Try again after recovery loaded four product cards.
+
+Captured API state log lines:
+[db] MongoDB connected.
+[db] MongoDB connected.
+[db] MongoDB connected.
+[db] MongoDB unavailable. Start MongoDB with `docker compose up -d` or start your local mongod.
+[db] MongoDB unavailable. Start MongoDB with `docker compose up -d` or start your local mongod.

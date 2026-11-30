@@ -1,10 +1,11 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { ContactShadows, OrbitControls, useCursor } from '@react-three/drei';
+import { ContactShadows, OrbitControls, useCursor, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { PARTS, PARTS_BY_ID } from './headphoneParts';
 import { COLORWAYS, DEFAULT_COLORWAY_ID } from './colorways';
 import HeadphoneModel from './HeadphoneModel';
+import { MODEL_URL } from './prepareModel';
 import CameraRig from './CameraRig';
 import HeadlineDodge from './HeadlineDodge';
 import { DarkStudio, SafeBoundary } from './Studio';
@@ -316,7 +317,7 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
               rectangle never trails the model. */}
           <HeadlineDodge dragging={dragging} reduceMotion={reduceMotion} />
         </Canvas>
-        {sceneFailed && <div className="stage-static-fallback" role="status"><span>Product preview unavailable</span><button type="button" onClick={() => { setSceneFailed(false); setModelLoaded(false); setSceneAttempt((attempt) => attempt + 1); }}>Retry</button></div>}
+        {sceneFailed && <div className="stage-static-fallback" role="status"><span>Product preview unavailable</span><button type="button" onClick={() => { useGLTF.clear(MODEL_URL); setSceneFailed(false); setModelLoaded(false); setSceneAttempt((attempt) => attempt + 1); }}>Retry</button></div>}
       </div>
 
       <div ref={wrapRef} className="stage-overlays">
