@@ -3,7 +3,13 @@ import { HttpError } from '../utils/httpError.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024 },
+  limits: {
+    fileSize: 2 * 1024 * 1024,
+    files: 1,
+    fields: 4,
+    fieldSize: 8 * 1024,
+    parts: 5,
+  },
 });
 
 export function imageUpload(req, res, next) {

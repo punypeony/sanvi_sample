@@ -18,7 +18,7 @@ const phone = z.string().trim().min(1).max(24).transform((value, context) => {
 });
 
 export const createSchema = envelope(z.object({
-  email: z.string().trim().email().max(200),
+  email: z.string().trim().max(200).pipe(z.email({ error: 'Invalid email' })),
   phone,
   paymentMethod: z.literal('cod'),
   lines: z.array(z.object({

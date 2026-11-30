@@ -38,7 +38,7 @@ export function createApp() {
   }));
   // Request line only. Bodies, cookies, and reset tokens are not written here.
   if (config.env !== 'test') app.use(morgan(config.env === 'production' ? 'tiny' : 'dev'));
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '32kb' }));
   app.use(sanitize);
 
   app.use('/api', apiLimiter);

@@ -5,7 +5,7 @@ const CATEGORIES = ['headphones', 'parts', 'accessories', 'bundles'];
 const STATUSES = ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 const colorway = z.object({
-  id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+  id: z.string().max(40).regex(/^[a-z0-9-]{1,40}$/),
   name: z.string().trim().min(1).max(40),
   price: z.number().min(0).max(100000),
   stockCount: z.number().int().min(0).max(100000),
@@ -18,8 +18,8 @@ const spec = z.object({
 });
 
 export const productBody = z.object({
-  id: z.string().regex(/^[a-z0-9-]{2,60}$/),
-  slug: z.string().regex(/^[a-z0-9-]{2,60}$/),
+  id: z.string().max(60).regex(/^[a-z0-9-]{2,60}$/),
+  slug: z.string().max(60).regex(/^[a-z0-9-]{2,60}$/),
   name: z.string().trim().min(1).max(80),
   tagline: z.string().trim().min(1).max(200),
   price: z.number().min(0).max(100000),
@@ -41,7 +41,7 @@ export const productIdSchema = envelope(
   z.object({}).optional(),
   z.object({ id: z.string().trim().min(1).max(80) }),
 );
-export const updateProductSchema = envelope(productBody, z.object({ id: z.string() }));
+export const updateProductSchema = envelope(productBody, z.object({ id: z.string().max(80) }));
 
 export const orderListSchema = envelope(
   z.object({}).optional(),
@@ -49,8 +49,8 @@ export const orderListSchema = envelope(
   z.object({
     status: z.enum(STATUSES).optional(),
     q: z.string().trim().max(80).optional(),
-    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    from: z.string().max(10).regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().max(10).regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }),
 );
 
@@ -82,10 +82,10 @@ export const customerQuerySchema = envelope(
 
 export const activeSchema = envelope(
   z.object({ isActive: z.boolean() }),
-  z.object({ id: z.string().min(1) }),
+  z.object({ id: z.string().min(1).max(80) }),
 );
 
 export const roleSchema = envelope(
   z.object({ role: z.enum(['customer', 'admin']) }),
-  z.object({ id: z.string().min(1) }),
+  z.object({ id: z.string().min(1).max(80) }),
 );

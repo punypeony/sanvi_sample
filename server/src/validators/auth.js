@@ -4,11 +4,13 @@ import { GMAIL_MESSAGE, gmailEmailIssue, normalizeEmail } from '../utils/gmail.j
 
 const gmailSchema = z.string().max(254).transform(normalizeEmail).superRefine((email, context) => {
   const issue = gmailEmailIssue(email);
-  if (issue) context.addIssue({ code: z.ZodIssueCode.custom, message: issue === GMAIL_MESSAGE ? GMAIL_MESSAGE : issue });
+  if (issue) context.addIssue({ code: 'custom', message: issue === GMAIL_MESSAGE ? GMAIL_MESSAGE : issue });
 });
 
+const emailStringSchema = (max) => z.string().trim().max(max).pipe(z.email({ error: 'Invalid email' }));
+
 export const loginSchema = envelope(z.object({
-  email: z.string().trim().email().max(200),
+  email: emailStringSchema(200),
   password: z.string().min(1).max(200),
 }));
 
@@ -26,7 +28,7 @@ export const passwordSchema = envelope(z.object({
 export const emailSchema = envelope(z.object({
   // The form gives Gmail-only feedback, but this endpoint stays generic and
   // identical for known and unknown conventional email addresses.
-  email: z.string().trim().email().max(254).transform(normalizeEmail),
+  email: emailStringSchema(254).transform(normalizeEmail),
 }));
 
 export const resetSchema = envelope(z.object({

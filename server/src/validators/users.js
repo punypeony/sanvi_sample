@@ -2,14 +2,14 @@ import { z } from 'zod';
 import { envelope } from './envelope.js';
 import { GMAIL_MESSAGE, gmailEmailIssue, normalizeEmail } from '../utils/gmail.js';
 
-const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid user id.');
+const id = z.string().max(24).regex(/^[a-f\d]{24}$/i, 'Invalid user id.');
 const email = z.string().max(254).transform(normalizeEmail).superRefine((value, context) => {
   const issue = gmailEmailIssue(value);
-  if (issue) context.addIssue({ code: z.ZodIssueCode.custom, message: issue === GMAIL_MESSAGE ? GMAIL_MESSAGE : issue });
+  if (issue) context.addIssue({ code: 'custom', message: issue === GMAIL_MESSAGE ? GMAIL_MESSAGE : issue });
 });
-const accountEmail = z.string().trim().email().max(254).transform(normalizeEmail);
+const accountEmail = z.string().trim().max(254).pipe(z.email({ error: 'Invalid email' })).transform(normalizeEmail);
 const phone = z.string().trim().max(24).optional().default('');
-const version = z.string().datetime({ offset: true });
+const version = z.string().max(40).pipe(z.iso.datetime({ offset: true, error: 'Invalid datetime' }));
 const role = z.enum(['customer', 'admin']);
 const password = z.string().min(12).max(200);
 
@@ -36,7 +36,7 @@ export const createUserSchema = envelope(z.object({
   password: password.optional(),
 }).strict().superRefine((value, context) => {
   if (value.generate === Boolean(value.password)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['password'], message: 'Choose a password or generate one.' });
+    context.addIssue({ code: 'custom', path: ['password'], message: 'Choose a password or generate one.' });
   }
 }));
 

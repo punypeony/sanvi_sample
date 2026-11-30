@@ -75,6 +75,10 @@ test('zod rejects an invalid body', async () => {
   const bad = await request(probe).post('/echo').send({ name: '' });
   assert.equal(bad.status, 400);
   assert.equal(bad.body.error.message, 'Invalid request');
+  assert.deepEqual(bad.body.error.fields, {
+    formErrors: [],
+    fieldErrors: { body: ['String must contain at least 1 character(s)'] },
+  });
 
   const good = await request(probe).post('/echo').send({ name: 'Noir' });
   assert.equal(good.status, 200);

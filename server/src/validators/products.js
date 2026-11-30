@@ -5,7 +5,7 @@ const blankToUndefined = (value) => (value == null || value === '' ? undefined :
 
 export const listQuery = z.object({
   category: z.preprocess(blankToUndefined, z.enum(['headphones', 'parts', 'accessories', 'bundles']).optional()),
-  color: z.preprocess(blankToUndefined, z.string().trim().regex(/^[a-z0-9-]{1,40}$/).optional()),
+  color: z.preprocess(blankToUndefined, z.string().trim().max(40).regex(/^[a-z0-9-]{1,40}$/).optional()),
   min: z.preprocess(blankToUndefined, z.coerce.number().min(0).max(100000).optional()),
   max: z.preprocess(blankToUndefined, z.coerce.number().min(0).max(100000).optional()),
   sort: z.preprocess(blankToUndefined, z.enum(['featured', 'price-asc', 'price-desc', 'rating']).optional()),
