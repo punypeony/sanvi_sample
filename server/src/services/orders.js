@@ -1,13 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { config } from '../config/index.js';
 import { HttpError } from '../utils/httpError.js';
 import { Cart } from '../models/Cart.js';
 import { Order } from '../models/Order.js';
 import { Product } from '../models/Product.js';
 import { sendOrderConfirmation } from '../providers/email.js';
-import { FREE_SHIPPING_AT, SHIPPING_PLACEHOLDER } from '../seed/placeholders.js';
 import { createPayment } from '../providers/payment.js';
 import { releaseLines, reserveLines } from './stock.js';
+import { calculateTotals, fromCents, toCents } from '../../../shared/money.js';
 
 function duplicateField(error) {
   const pattern = error?.keyPattern || error?.cause?.keyPattern || {};
@@ -48,7 +48,7 @@ async function priceLines(lines) {
       name: product.name,
       colorId: color.id,
       colorName: color.name,
-      unitPrice: color.price,
+      unitPrice: fromCents(toCents(color.price)),
       quantity: line.quantity,
     });
   }
@@ -81,24 +81,69 @@ export function toPublicOrder(order) {
   };
 }
 
-async function existingOrder(idempotencyKey, email) {
+function requestFingerprint({ email, lines, shippingAddress, paymentMethod }) {
+  const normalizedLines = mergeLines(lines)
+    .map(({ productId, colorId, quantity }) => ({ productId, colorId, quantity }))
+    .sort((a, b) => `${a.productId}:${a.colorId}`.localeCompare(`${b.productId}:${b.colorId}`));
+  const normalizedAddress = Object.fromEntries(
+    ['name', 'line1', 'city', 'region', 'postal', 'country'].map((key) => [key, String(shippingAddress[key]).trim()]),
+  );
+  const content = JSON.stringify({ email: email.toLowerCase(), lines: normalizedLines, shippingAddress: normalizedAddress, paymentMethod });
+  return createHash('sha256').update(content).digest('hex');
+}
+
+function fingerprintForStoredOrder(order) {
+  return requestFingerprint({
+    email: order.email,
+    lines: order.items.map((item) => ({ productId: item.productId, colorId: item.colorId, quantity: item.quantity })),
+    shippingAddress: order.shippingAddress,
+    paymentMethod: order.paymentMethod || 'cod',
+  });
+}
+
+async function existingOrder(idempotencyKey, email, fingerprint) {
   const existing = await Order.findOne({ idempotencyKey });
   if (!existing) return null;
-  if (existing.email !== email) throw new HttpError(409, 'That idempotency key was already used.');
+  const storedFingerprint = existing.requestFingerprint || fingerprintForStoredOrder(existing);
+  if (existing.email !== email || storedFingerprint !== fingerprint) {
+    throw new HttpError(409, 'That idempotency key was already used with a different order.');
+  }
   return existing;
 }
 
+async function waitForIdempotentWinner(idempotencyKey, email, fingerprint) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const replay = await existingOrder(idempotencyKey, email, fingerprint);
+    if (replay) return replay;
+    if (attempt < 39) await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return null;
+}
+
 export async function createOrder({ user, email, phone, lines, shippingAddress, paymentMethod, idempotencyKey }) {
-  const replay = await existingOrder(idempotencyKey, email);
+  const fingerprint = requestFingerprint({ email, lines, shippingAddress, paymentMethod });
+  const replay = await existingOrder(idempotencyKey, email, fingerprint);
   if (replay) return { order: replay, created: false };
 
-  const priced = await priceLines(lines);
-  const subtotal = priced.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-  const shipping = subtotal >= FREE_SHIPPING_AT ? 0 : SHIPPING_PLACEHOLDER;
+  let priced;
+  try {
+    priced = await priceLines(lines);
+  } catch (error) {
+    const winner = await waitForIdempotentWinner(idempotencyKey, email, fingerprint);
+    if (winner) return { order: winner, created: false };
+    throw error;
+  }
+  const { subtotal, shipping, total } = calculateTotals(priced);
   const payment = createPayment({ paymentMethod });
   if (!payment) throw new HttpError(422, 'Cash on Delivery is the only payment method.');
 
-  await reserveLines(priced);
+  try {
+    await reserveLines(priced);
+  } catch (error) {
+    const winner = await waitForIdempotentWinner(idempotencyKey, email, fingerprint);
+    if (winner) return { order: winner, created: false };
+    throw error;
+  }
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -111,10 +156,11 @@ export async function createOrder({ user, email, phone, lines, shippingAddress, 
           shippingAddress,
           subtotal,
           shipping,
-          total: subtotal + shipping,
+          total,
           status: 'pending',
           ...payment,
           idempotencyKey,
+          requestFingerprint: fingerprint,
           stockCommitted: true,
           placeholder: false,
         });
@@ -127,10 +173,8 @@ export async function createOrder({ user, email, phone, lines, shippingAddress, 
     throw new HttpError(500, 'The order could not be saved.');
   } catch (error) {
     await releaseLines(priced);
-    if (duplicateField(error) === 'idempotencyKey') {
-      const winner = await existingOrder(idempotencyKey, email);
-      if (winner) return { order: winner, created: false };
-    }
+    const winner = await waitForIdempotentWinner(idempotencyKey, email, fingerprint);
+    if (winner) return { order: winner, created: false };
     throw error;
   }
 }

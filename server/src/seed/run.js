@@ -10,6 +10,7 @@ import {
 } from './placeholders.js';
 import { catalog } from '../../../shared/catalog.js';
 import { canonicalEmail, normalizeEmail } from '../utils/gmail.js';
+import { calculateTotals, roundMoney } from '../../../shared/money.js';
 
 function adminEmail() {
   return (process.env.ADMIN_EMAIL || 'admin@example.com').trim().toLowerCase();
@@ -71,6 +72,17 @@ async function migrateOrdersToCod() {
   }
 }
 
+async function normalizeStoredOrderMoney() {
+  const orders = await Order.find({}).lean();
+  for (const order of orders) {
+    const items = order.items.map((item) => ({ ...item, unitPrice: roundMoney(item.unitPrice) }));
+    const { subtotal, shipping, total } = calculateTotals(items);
+    const differs = items.some((item, index) => item.unitPrice !== order.items[index].unitPrice)
+      || subtotal !== order.subtotal || shipping !== order.shipping || total !== order.total;
+    if (differs) await Order.updateOne({ _id: order._id }, { $set: { items, subtotal, shipping, total } });
+  }
+}
+
 async function ensureUser({ email, name, role, addresses, announce, write }) {
   const existing = await User.findOne({ email });
   if (existing) {
@@ -118,6 +130,7 @@ export async function runSeed({ log = console.log } = {}) {
   await ensureCollections();
   await backfillCanonicalEmails();
   await migrateOrdersToCod();
+  await normalizeStoredOrderMoney();
   for (const model of models) await model.syncIndexes();
 
   const flagships = catalog.products.filter((item) => item.flagship);

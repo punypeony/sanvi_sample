@@ -35,34 +35,31 @@ export async function changeOrderStatus(orderNumber, next, actor) {
   }
 
   const from = current.status;
-  if (RESTORES.has(next) && current.stockCommitted) {
-    const claimed = await Order.findOneAndUpdate(
-      { _id: current._id, status: from, stockCommitted: true },
-      { $set: { stockCommitted: false } },
-    );
-    if (claimed) {
-      try {
-        await restoreStock(current);
-      } catch (error) {
-        await Order.updateOne({ _id: current._id }, { $set: { stockCommitted: true } });
-        throw error;
-      }
-    }
-  }
-
+  const restoresStock = RESTORES.has(next) && Boolean(current.stockCommitted);
+  const changes = { status: next };
+  if (restoresStock) changes.stockCommitted = false;
   const saved = await Order.findOneAndUpdate(
-    { _id: current._id, status: from },
-    { $set: { status: next } },
+    { _id: current._id, status: from, stockCommitted: Boolean(current.stockCommitted) },
+    { $set: changes },
     { returnDocument: 'after' },
   );
   if (!saved) throw new HttpError(409, 'That status change is not allowed.');
+
+  if (restoresStock) {
+    try {
+      await restoreStock(current);
+    } catch (error) {
+      console.error(`[inventory] Stock restoration failed after ${saved.orderNumber} was cancelled; manual reconciliation is required.`);
+      throw error;
+    }
+  }
 
   await recordAudit({
     actorId: actor._id,
     action: 'order.status',
     target: saved.orderNumber,
     before: from,
-    after: `${next}${RESTORES.has(next) && current.stockCommitted ? ' stock restored' : ''}`,
+    after: `${next}${restoresStock ? ' stock restored' : ''}`,
   });
   return saved;
 }

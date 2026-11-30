@@ -11,6 +11,8 @@ SANVI Audio is a React/Vite storefront backed by an Express API and MongoDB. The
 
 The storefront runs at `http://localhost:5173`; the API runs at port 4000 and is available to the web app through Vite's `/api` proxy. See [docu/demo.md](docu/demo.md) for the walkthrough, [docu/project-map.md](docu/project-map.md) for the architecture, [docu/file-reference.md](docu/file-reference.md) for source responsibilities, and [docu/operations.md](docu/operations.md) for environment, API, and security details.
 
+Password reset links are logged only outside production for local testing. Production logs a generic reset request without email, token, or URL. Configure a real email provider before going live. If MongoDB is unavailable, the API remains running, reports the database as down, and retries with backoff; start it with `docker compose up -d` or a local `mongod`.
+
 ## Useful commands
 
 - `npm run dev` — run storefront and API

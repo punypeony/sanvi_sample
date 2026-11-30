@@ -119,3 +119,19 @@ test('a second seed keeps passwords, stock, and order status', async () => {
   assert.equal((await User.findOne({ email: 'customer@example.com' }).lean()).canonicalEmail, 'customer@example.com');
   assert.equal(await AuditLog.countDocuments(), 1);
 });
+
+test('seed normalizes historical order price artifacts to exact cents', async () => {
+  await Order.collection.updateOne({ orderNumber: 'NOIR-1005' }, { $set: {
+    'items.0.unitPrice': 0.29000000000004,
+    'items.0.quantity': 3,
+    subtotal: 0.87000000000012,
+    shipping: 11.999999999999,
+    total: 12.869999999999,
+  } });
+  await runSeed({ log: () => {} });
+  const normalized = await Order.findOne({ orderNumber: 'NOIR-1005' }).lean();
+  assert.equal(normalized.items[0].unitPrice, 0.29);
+  assert.equal(normalized.subtotal, 0.87);
+  assert.equal(normalized.shipping, 12);
+  assert.equal(normalized.total, 12.87);
+});

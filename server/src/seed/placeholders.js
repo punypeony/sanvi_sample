@@ -1,6 +1,7 @@
 import { catalog } from '../../../shared/catalog.js';
 import { placeholderReviews } from '../../../shared/reviews.js';
 import { FREE_SHIPPING_AT, SHIPPING_PLACEHOLDER } from '../../../shared/shipping.js';
+import { calculateTotals } from '../../../shared/money.js';
 
 export { FREE_SHIPPING_AT, SHIPPING_PLACEHOLDER };
 
@@ -100,9 +101,7 @@ function line(productId, colorId, quantity) {
 }
 
 function totals(items) {
-  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  const shipping = subtotal >= FREE_SHIPPING_AT ? 0 : SHIPPING_PLACEHOLDER;
-  return { subtotal, shipping, total: subtotal + shipping };
+  return calculateTotals(items);
 }
 
 function address(name, line1, city, region, postal) {

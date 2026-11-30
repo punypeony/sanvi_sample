@@ -4,5 +4,9 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 export const show = asyncHandler(async (_req, res) => {
   const db = dbStatus();
   const ok = db === 'connected';
-  res.status(ok ? 200 : 503).json({ ok, db });
+  if (!ok) {
+    res.status(503).json({ db: 'down' });
+    return;
+  }
+  res.status(200).json({ ok: true, db });
 });

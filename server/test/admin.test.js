@@ -23,6 +23,7 @@ const { Review } = await import('../src/models/Review.js');
 const { AuditLog } = await import('../src/models/AuditLog.js');
 const { updateUser: updateManagedUser, deleteUser: deleteManagedUser } = await import('../src/services/users.js');
 const { hashPassword } = await import('../src/utils/password.js');
+const { changeOrderStatus } = await import('../src/services/orderStatus.js');
 
 const app = createApp();
 const ADMIN_PASSWORD = 'admin-password-test';
@@ -417,4 +418,33 @@ test('cancel restores committed stock and refuses an illegal status', async () =
     .set('x-csrf-token', admin.token)
     .attach('image', Buffer.from('not an image'), { filename: 'notes.txt', contentType: 'text/plain' });
   assert.equal(text.status, 400);
+});
+
+test('50 concurrent cancel-confirm races preserve order and held-stock state', async () => {
+  const actor = await User.findOne({ email: 'admin@example.com' });
+  const product = await Product.create({
+    id: 'race-stock-audit', slug: 'race-stock-audit', name: 'Race stock audit', tagline: 'Race test.', price: 1,
+    category: 'parts', featured: false, flagship: false, active: true, placeholder: true, rating: 0, reviewCount: 0,
+    colorways: [{ id: 'black', name: 'Black', price: 1, stockCount: 0, stock: 'out_of_stock' }],
+  });
+  for (let index = 0; index < 50; index += 1) {
+    const orderNumber = `RACE-CANCEL-${index}`;
+    await Order.create({
+      orderNumber, email: 'race@example.com', items: [{ productId: product.id, name: product.name, colorId: 'black', colorName: 'Black', unitPrice: 1, quantity: 1 }],
+      shippingAddress: { name: 'Buyer', line1: '1 Road', city: 'Manila', region: 'NCR', postal: '1000', country: 'Philippines' },
+      subtotal: 1, shipping: 12, total: 13, status: 'pending', paymentMethod: 'cod', paymentStatus: 'pending', idempotencyKey: `race-status-${index}`, stockCommitted: true,
+    });
+    const results = await Promise.allSettled([changeOrderStatus(orderNumber, 'cancelled', actor), changeOrderStatus(orderNumber, 'confirmed', actor)]);
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1, `race ${index}`);
+    assert.equal(results.filter((result) => result.status === 'rejected').length, 1, `race ${index}`);
+    const saved = await Order.findOne({ orderNumber }).lean();
+    const stock = await Product.findOne({ id: product.id });
+    if (saved.status === 'cancelled') {
+      assert.equal(saved.stockCommitted, false); assert.equal(stock.colorways[0].stockCount, 1);
+    } else {
+      assert.equal(saved.status, 'confirmed'); assert.equal(saved.stockCommitted, true); assert.equal(stock.colorways[0].stockCount, 0);
+    }
+    await Product.updateOne({ id: product.id }, { $set: { 'colorways.0.stockCount': 0, 'colorways.0.stock': 'out_of_stock' } });
+  }
+  await Product.deleteOne({ id: product.id });
 });

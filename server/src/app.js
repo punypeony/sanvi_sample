@@ -15,6 +15,8 @@ import healthRoutes from './routes/health.js';
 import orderRoutes from './routes/orders.js';
 import productRoutes from './routes/products.js';
 import { uploadsDir } from './providers/storage.js';
+import { configureRequestLogging } from './middleware/requestLog.js';
+import { requireDatabase } from './middleware/requireDatabase.js';
 
 export function createApp() {
   const app = express();
@@ -36,14 +38,16 @@ export function createApp() {
     },
     credentials: true,
   }));
-  // Request line only. Bodies, cookies, and reset tokens are not written here.
-  if (config.env !== 'test') app.use(morgan(config.env === 'production' ? 'tiny' : 'dev'));
+  // Log only method, query-free path, status and elapsed time.
+  if (config.env !== 'test') app.use(configureRequestLogging(morgan));
   app.use(express.json({ limit: '32kb' }));
   app.use(sanitize);
 
   app.use('/api', apiLimiter);
+  app.use('/api/auth', authLimiter);
+  app.use('/api', requireDatabase);
   app.use('/api', loadSession);
-  app.use('/api/auth', authLimiter, authRoutes);
+  app.use('/api/auth', authRoutes);
   app.use('/api/account', accountRoutes);
   app.use('/api/products', productRoutes);
   app.use('/api/orders', orderRoutes);

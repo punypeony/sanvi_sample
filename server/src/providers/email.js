@@ -1,13 +1,16 @@
 import { config } from '../config/index.js';
 
-// TODO: replace these console lines with a real email provider.
-// The log keeps the reset link and the order number. It does not include the
-// email address, a postal address, or any card data. `email` is for the provider.
+// Provider seam: replace these functions with a real email provider before going live.
 
 export function sendPasswordReset({ email, token }) {
   void email;
   const url = `${config.clientOrigin}/reset?token=${encodeURIComponent(token)}`;
-  console.info(`[email] TODO: send this with a real email provider. Reset link: ${url}`);
+  if (process.env.NODE_ENV !== 'production') {
+    // Development convenience only: never print reset links in production.
+    console.info(`[email] Development password reset link: ${url}`);
+    return;
+  }
+  console.info('[email] password reset requested');
 }
 
 export function sendOrderConfirmation(order) {

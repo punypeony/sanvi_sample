@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkoutState } from '../../src/cart/checkoutState.js';
 import { cartLinesForAccount, discardLegacyUnownedCart } from '../../src/cart/cartOwnership.js';
+import { shouldCloseCartForPathChange } from '../../src/cart/cartRoute.js';
 
 const drawer = readFileSync(new URL('../../src/cart/CartDrawer.jsx', import.meta.url), 'utf8');
 const cartDetails = readFileSync(new URL('../../src/cart/CartDetails.jsx', import.meta.url), 'utf8');
@@ -12,6 +13,8 @@ const navbar = readFileSync(new URL('../../src/sections/Navbar.jsx', import.meta
 const cartStore = readFileSync(new URL('../../src/cart/useCart.js', import.meta.url), 'utf8');
 const register = readFileSync(new URL('../../src/pages/Register.jsx', import.meta.url), 'utf8');
 const accountAuth = readFileSync(new URL('../../src/auth/account.js', import.meta.url), 'utf8');
+const studio = readFileSync(new URL('../../src/three/Studio.jsx', import.meta.url), 'utf8');
+const modelInspector = readFileSync(new URL('../../src/three/ModelInspector.jsx', import.meta.url), 'utf8');
 
 test('cart Checkout is a native keyboard-operable button that navigates before closing', () => {
   assert.match(drawer, /<button type="button" className="cart-checkout" onClick=\{goToCheckout\}/);
@@ -25,6 +28,14 @@ test('signed-out visitors see the sign-in prompt instead of cart lines', () => {
   assert.match(drawer, /Boolean\(account\.data\).*!unavailable/);
   assert.match(navbar, /const visibleCartCount = account\.isSuccess && signedIn \? count : 0/);
   assert.match(cartStore, /if \(ownerId\) \{\s*ownerId = null;\s*\/\/ Account-owned lines[\s\S]*?lines = \[\];/);
+});
+
+test('cart query state survives the initial pathname effect and closes after a real route change', () => {
+  assert.equal(shouldCloseCartForPathChange(null, '/'), false);
+  assert.equal(shouldCloseCartForPathChange('/', '/'), false);
+  assert.equal(shouldCloseCartForPathChange('/', '/shop'), true);
+  assert.match(navbar, /shouldCloseCartForPathChange\(previousPathname\.current, pathname\)/);
+  assert.match(app, /cartParamOpen !== cartOpen\) setCartOpen\(cartParamOpen\)/);
 });
 
 test('empty cart Browse the shop link navigates without closing before routing', () => {
@@ -44,6 +55,18 @@ test('sign-in or registration from the cart resumes checkout after cart merge', 
 test('sign-out returns to public browsing instead of triggering the protected-route sign-in modal', () => {
   assert.match(accountAuth, /export function useSignOut\(\)[\s\S]*window\.location\.replace\(`\/\?\$\{params\.toString\(\)\}`\)/);
   assert.match(accountAuth, /releaseUser\(\);[\s\S]*window\.location\.replace/);
+});
+
+test('route and 3D failures render usable recovery controls instead of blank fallbacks', () => {
+  assert.match(app, /class SafeView extends Component/);
+  assert.match(app, /This page could not load/);
+  assert.match(app, /onClick=\{\(\) => window\.location\.reload\(\)\}>Reload/);
+  assert.match(app, /<Link to="\/">Go home<\/Link>/);
+  assert.match(studio, /this\.props\.fallback \|\| <mesh>/);
+  assert.match(modelInspector, /Suspense fallback=\{<mesh>/);
+  assert.match(modelInspector, /Product preview unavailable/);
+  assert.match(modelInspector, /setSceneAttempt\(\(attempt\) => attempt \+ 1\)/);
+  assert.doesNotMatch(modelInspector, /Suspense fallback=\{null\}/);
 });
 
 test('empty checkout redirects with a visible cart message after readiness is known', () => {

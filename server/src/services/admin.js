@@ -11,6 +11,7 @@ import { escapeRegex } from '../utils/regex.js';
 import { publicUser } from './auth.js';
 import { recordAudit } from './audit.js';
 import { changeOrderStatus, markOrderPaid, TRANSITIONS } from './orderStatus.js';
+import { fromCents, toCents } from '../../../shared/money.js';
 
 const LOW_STOCK_AT = 5;
 const STATUSES = ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'];
@@ -97,13 +98,13 @@ export async function dashboard(requestedDays = 30) {
   // delivered value within each window's placed-order cohort.
   const currentOrders = orders.filter((order) => inWindow(order.createdAt, currentStart, now));
   const previousOrders = orders.filter((order) => inWindow(order.createdAt, previousStart, currentStart));
-  const booked = (items) => items.reduce((sum, order) => sum + (order.status === 'cancelled' ? 0 : order.total), 0);
-  const toCollect = (items) => items.reduce((sum, order) => sum + (
-    ['shipped', 'delivered'].includes(order.status) && order.paymentStatus !== 'paid' ? order.total : 0
-  ), 0);
-  const paidBetween = (start, end) => orders.reduce((sum, order) => (
-    order.paymentStatus === 'paid' && inWindow(order.paidAt, start, end) ? sum + order.total : sum
-  ), 0);
+  const booked = (items) => fromCents(items.reduce((sum, order) => sum + (order.status === 'cancelled' ? 0 : toCents(order.total)), 0));
+  const toCollect = (items) => fromCents(items.reduce((sum, order) => sum + (
+    ['shipped', 'delivered'].includes(order.status) && order.paymentStatus !== 'paid' ? toCents(order.total) : 0
+  ), 0));
+  const paidBetween = (start, end) => fromCents(orders.reduce((sum, order) => (
+    order.paymentStatus === 'paid' && inWindow(order.paidAt, start, end) ? sum + toCents(order.total) : sum
+  ), 0));
   const series = Array.from({ length: days }, (_, index) => {
     const date = new Date(currentStart.getTime() + index * 86_400_000);
     const key = date.toISOString().slice(0, 10);

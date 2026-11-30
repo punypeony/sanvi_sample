@@ -14,7 +14,9 @@ This walkthrough uses the local seed data. It does not charge a card or send ema
 
 There is no separate admin login page. Use **Sign in** in the storefront navbar and enter `ADMIN_EMAIL` and the admin password. After sign-in, admins can open `/admin` or use the **Admin** link in the account menu. A signed-out visitor who opens `/admin` is shown the same sign-in modal and returns to the admin area after an admin signs in.
 
-The seed does not change an existing admin's password or print it again. If the admin already exists and its password is unknown, use **Forgot password** in the sign-in modal. In local demo mode, the API prints the reset link in its console log. Do not put a real production password in the repository or commit `.env`.
+The seed does not change an existing admin's password or print it again. If the admin already exists and its password is unknown, use **Forgot password** in the sign-in modal. Outside production, the API prints the reset link in its console for local testing; production logs only a generic reset-request event. A real email provider is required before going live. Do not put a real production password in the repository or commit `.env`.
+
+If MongoDB is unavailable, the API remains available but database-backed requests return a temporary-service error. Start MongoDB with `docker compose up -d` or start a local `mongod`; the API retries automatically.
 
 ## Admin user management
 

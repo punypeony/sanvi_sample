@@ -103,6 +103,8 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
 
   // The assemble intro starts the moment the model is ready.
   const [modelLoaded, setModelLoaded] = useState(false);
+  const [sceneFailed, setSceneFailed] = useState(false);
+  const [sceneAttempt, setSceneAttempt] = useState(0);
   const [introDone, setIntroDone] = useState(!playIntro);
   const intro = !introDone;
   const onIntroDone = useCallback(() => setIntroDone(true), []);
@@ -240,7 +242,7 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
         ref={canvasWrapRef}
         className="stage-canvas"
         data-intro={playIntro ? 'play' : 'skip'}
-        style={{ opacity: modelLoaded ? 1 : 0 }}
+        style={{ opacity: modelLoaded || sceneFailed ? 1 : 0 }}
       >
         <Canvas
           dpr={[1, 2]}
@@ -260,10 +262,9 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
           <directionalLight position={[-5, 2, -3]} intensity={2.2} color="#ffffff" />
           <directionalLight position={[4, 3, -5]} intensity={1.6} color="#ffffff" />
 
-          <Suspense fallback={null}>
-            <SafeBoundary>
+          <Suspense fallback={<mesh><sphereGeometry args={[0.45, 12, 8]} /><meshBasicMaterial color="#242424" wireframe /></mesh>}>
+            <SafeBoundary key={sceneAttempt} onError={() => setSceneFailed(true)}>
               <DarkStudio />
-            </SafeBoundary>
             <HeadphoneModel
               exploded={exploded}
               intro={intro}
@@ -285,6 +286,7 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
               reduceMotion={reduceMotion}
             />
             <ContactShadows position={[0, -1.7, 0]} opacity={0.55} scale={10} blur={2.8} far={4} />
+            </SafeBoundary>
           </Suspense>
 
           <CameraRig
@@ -314,6 +316,7 @@ export default function ModelInspector({ colorId = DEFAULT_COLORWAY_ID }) {
               rectangle never trails the model. */}
           <HeadlineDodge dragging={dragging} reduceMotion={reduceMotion} />
         </Canvas>
+        {sceneFailed && <div className="stage-static-fallback" role="status"><span>Product preview unavailable</span><button type="button" onClick={() => { setSceneFailed(false); setModelLoaded(false); setSceneAttempt((attempt) => attempt + 1); }}>Retry</button></div>}
       </div>
 
       <div ref={wrapRef} className="stage-overlays">

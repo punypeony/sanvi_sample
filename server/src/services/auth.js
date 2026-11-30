@@ -120,18 +120,18 @@ export async function requestPasswordReset(email) {
 }
 
 export async function resetPassword({ token, password }) {
-  const user = await User.findOne({
-    resetTokenHash: hashToken(token),
-    resetExpires: { $gt: new Date() },
-    isActive: true,
-  });
-  if (!user) throw new HttpError(400, 'That reset link is invalid or expired.');
-  await User.updateOne(
-    { _id: user._id },
+  const user = await User.findOneAndUpdate(
+    {
+      resetTokenHash: hashToken(token),
+      resetExpires: { $gt: new Date() },
+      isActive: true,
+    },
     {
       $set: { passwordHash: await hashPassword(password) },
       $unset: { resetTokenHash: 1, resetExpires: 1 },
     },
+    { returnDocument: 'after', projection: { _id: 1 } },
   );
+  if (!user) throw new HttpError(400, 'That reset link is invalid or expired.');
   await Session.deleteMany({ userId: user._id });
 }

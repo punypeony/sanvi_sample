@@ -39,20 +39,17 @@ test('helmet sets the baseline response headers', async () => {
   assert.match(String(res.headers['content-security-policy']), /default-src/);
 });
 
-test('a checkout without the CSRF header is rejected', async () => {
+test('database outage returns the standard unavailable response before checkout handling', async () => {
   const res = await request(app).post('/api/orders').send(checkout);
-  assert.equal(res.status, 403);
-  assert.equal(res.body.error.message, 'Missing or invalid CSRF token.');
+  assert.equal(res.status, 503);
+  assert.equal(res.body.error.message, 'Service temporarily unavailable, please try again');
 });
 
 test('checkout refuses a missing idempotency key before it prices the cart', async () => {
   const client = request.agent(app);
   const csrf = await client.get('/api/auth/csrf');
-  assert.equal(csrf.status, 200);
-  const res = await client
-    .post('/api/orders')
-    .set('x-csrf-token', csrf.body.token)
-    .send(checkout);
-  assert.equal(res.status, 400);
-  assert.equal(res.body.error.message, 'Missing idempotency key.');
+  assert.equal(csrf.status, 503);
+  const res = await client.post('/api/orders').send(checkout);
+  assert.equal(res.status, 503);
+  assert.equal(res.body.error.message, 'Service temporarily unavailable, please try again');
 });

@@ -15,6 +15,7 @@ process.env.PORT = '4000';
 const { createApp } = await import('../src/app.js');
 const { errorHandler } = await import('../src/middleware/error.js');
 const { validate } = await import('../src/middleware/validate.js');
+const { requestPath } = await import('../src/middleware/requestLog.js');
 
 const app = createApp();
 
@@ -25,9 +26,21 @@ before(() => {
 test('GET /api/health reports the database', async () => {
   const res = await request(app).get('/api/health');
   assert.equal(res.status, 503);
-  assert.deepEqual(res.body, { ok: false, db: 'disconnected' });
+  assert.deepEqual(res.body, { db: 'down' });
   assert.equal(res.body.stack, undefined);
   assert.equal(res.headers['x-powered-by'], undefined);
+});
+
+test('database outage returns standard 503 for API routes', async () => {
+  const unavailable = await request(app).get('/api/products');
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(unavailable.body, { error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable, please try again' } });
+});
+
+test('request log path strips query strings', () => {
+  const path = requestPath({ originalUrl: '/api/auth/reset?token=secret&email=user%40gmail.com', url: '/fallback?cookie=secret' });
+  assert.equal(path, '/api/auth/reset');
+  assert.doesNotMatch(path, /secret|gmail|cookie|token/i);
 });
 
 test('a foreign origin is not allowed', async () => {
@@ -47,7 +60,7 @@ test('query operators are rejected', async () => {
 });
 
 test('unknown routes are JSON', async () => {
-  const res = await request(app).get('/api/missing');
+  const res = await request(app).get('/missing');
   assert.equal(res.status, 404);
   assert.deepEqual(res.body, { error: { code: 'NOT_FOUND', message: 'Not found' } });
 });
@@ -56,8 +69,8 @@ test('auth routes use the stricter limit', async () => {
   const first = await request(app).post('/api/auth/login');
   const second = await request(app).post('/api/auth/login');
   const third = await request(app).post('/api/auth/login');
-  assert.equal(first.status, 403);
-  assert.equal(second.status, 403);
+  assert.equal(first.status, 503);
+  assert.equal(second.status, 503);
   assert.equal(third.status, 429);
   assert.equal(third.body.error.message, 'Too many requests');
 });

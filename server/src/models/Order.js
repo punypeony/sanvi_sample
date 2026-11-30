@@ -47,6 +47,7 @@ const orderSchema = new mongoose.Schema(
     paymentStatus: { type: String, required: true, enum: ['pending', 'paid'], default: 'pending' },
     paidAt: { type: Date, default: null },
     idempotencyKey: { type: String, required: true, unique: true },
+    requestFingerprint: { type: String, default: '' },
     // True after checkout reserves stock. Cancelling before shipment puts it back once.
     stockCommitted: { type: Boolean, required: true, default: false },
     notes: {

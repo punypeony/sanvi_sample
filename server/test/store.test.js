@@ -13,7 +13,7 @@ process.env.AUTH_RATE_LIMIT_MAX = '100';
 process.env.RATE_LIMIT_MAX = '1000';
 
 const { createApp } = await import('../src/app.js');
-const { connectDb, disconnectDb } = await import('../src/db.js');
+const { connectDb, disconnectDb, startDbMonitor, stopDbMonitor } = await import('../src/db.js');
 const { Order } = await import('../src/models/Order.js');
 const { Product } = await import('../src/models/Product.js');
 const { User } = await import('../src/models/User.js');
@@ -108,7 +108,7 @@ before(async () => {
 
 after(async () => {
   await mongoose.connection.dropDatabase();
-  await disconnectDb();
+  await stopDbMonitor();
 });
 
 test('register requires Gmail, canonicalizes uniqueness, and login stays generic', async () => {
@@ -194,6 +194,38 @@ test('forgot password uses one message, and the link is only logged', async () =
   } finally {
     console.info = original;
   }
+});
+
+test('password reset token is consumed atomically by only one parallel request', async () => {
+  const existingSession = await signIn('customer@example.com', 'reset-password-12');
+  assert.equal(existingSession.res.status, 200);
+  const notes = [];
+  const original = console.info;
+  console.info = (message) => notes.push(String(message));
+  try {
+    const forgot = await agent();
+    await forgot.client.post('/api/auth/forgot').set('x-csrf-token', forgot.token).send({ email: 'customer@example.com' });
+    const token = notes.at(-1).split('token=')[1];
+    const a = await agent(); const b = await agent();
+    const reset = (session, password) => session.client.post('/api/auth/reset').set('x-csrf-token', session.token).send({ token, password });
+    const results = await Promise.all([reset(a, 'parallel-reset-password-1'), reset(b, 'parallel-reset-password-2')]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 400]);
+    assert.equal(results.find((result) => result.status === 400).body.error.message, 'That reset link is invalid or expired.');
+    assert.equal((await existingSession.client.get('/api/auth/me')).status, 401);
+  } finally { console.info = original; }
+});
+
+test('production password reset logging excludes email, token and URL', async () => {
+  const notes = [];
+  const original = console.info;
+  const oldEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production'; console.info = (message) => notes.push(String(message));
+  try {
+    const session = await agent();
+    await session.client.post('/api/auth/forgot').set('x-csrf-token', session.token).send({ email: 'customer@example.com' });
+    assert.deepEqual(notes, ['[email] password reset requested']);
+    assert.doesNotMatch(notes.join(' '), /customer|token=|http/i);
+  } finally { console.info = original; process.env.NODE_ENV = oldEnv; }
 });
 
 test('the shop list hides archived products and can filter', async () => {
@@ -301,6 +333,41 @@ test('two orders cannot take the last item', async () => {
   assert.equal(await Order.countDocuments({ 'items.productId': 'race-item' }), 1);
 });
 
+test('same idempotency key rejects different order bodies and replays identical body', async () => {
+  const session = await agent();
+  const body = { email: 'fingerprint@example.com', phone: '09171234567', paymentMethod: 'cod', lines: [{ productId: 'priced-cable', colorId: 'black', quantity: 1 }], shippingAddress: shippingAddress() };
+  const first = await session.client.post('/api/orders').set('x-csrf-token', session.token).set('idempotency-key', 'fingerprint-key').send(body);
+  assert.equal(first.status, 201);
+  const changed = await session.client.post('/api/orders').set('x-csrf-token', session.token).set('idempotency-key', 'fingerprint-key').send({ ...body, lines: [{ ...body.lines[0], quantity: 2 }] });
+  assert.equal(changed.status, 409); assert.match(changed.body.error.message, /different order/);
+  const replay = await session.client.post('/api/orders').set('x-csrf-token', session.token).set('idempotency-key', 'fingerprint-key').send(body);
+  assert.equal(replay.status, 200); assert.equal(replay.body.orderNumber, first.body.orderNumber);
+});
+
+test('concurrent identical retry for the last item returns one order and decrements stock once', async () => {
+  await Product.updateOne({ id: 'race-item' }, { $set: { 'colorways.0.stockCount': 1, 'colorways.0.stock': 'in_stock' } });
+  const first = await agent(); const second = await agent();
+  const body = { email: 'retry@example.com', phone: '09171234567', paymentMethod: 'cod', lines: [{ productId: 'race-item', colorId: 'black', quantity: 1 }], shippingAddress: shippingAddress() };
+  const [a, b] = await Promise.all([first.client.post('/api/orders').set('x-csrf-token', first.token).set('idempotency-key', 'same-last-unit').send(body), second.client.post('/api/orders').set('x-csrf-token', second.token).set('idempotency-key', 'same-last-unit').send(body)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 201]); assert.equal(a.body.orderNumber, b.body.orderNumber);
+  assert.equal(await Order.countDocuments({ idempotencyKey: 'same-last-unit' }), 1);
+  assert.equal((await Product.findOne({ id: 'race-item' })).colorways[0].stockCount, 0);
+});
+
+test('money uses integer cents at fractional price and shipping threshold edges', async () => {
+  const product = await Product.findOne({ id: 'priced-cable' }); const original = product.colorways[0].price;
+  const session = await agent();
+  const make = async (key, price, quantity) => {
+    product.colorways[0].price = price; await product.save();
+    return session.client.post('/api/orders').set('x-csrf-token', session.token).set('idempotency-key', key).send({ email: `${key}@example.com`, phone: '09171234567', paymentMethod: 'cod', lines: [{ productId: 'priced-cable', colorId: 'black', quantity }], shippingAddress: shippingAddress() });
+  };
+  const cents = await make('cents-three', 0.29, 3); assert.equal(cents.body.subtotal, 0.87); assert.equal(cents.body.total, 12.87);
+  const exact = await make('threshold-exact', 50, 1); assert.equal(exact.body.shipping, 0);
+  const below = await make('threshold-below', 49.99, 1); assert.equal(below.body.shipping, 12); assert.equal(below.body.total, 61.99);
+  const many = await make('large-quantity', 0.29, 9); assert.equal(many.body.subtotal, 2.61);
+  product.colorways[0].price = original; await product.save();
+});
+
 test('guest checkout remains available, but guest order lookup and attachment are removed', async () => {
   const session = await agent();
   const placed = await session.client
@@ -362,4 +429,15 @@ test('each signed-in account reads and writes only its own cart', async () => {
 
   const firstCart = await first.client.get('/api/cart');
   assert.deepEqual(firstCart.body.lines, [{ productId: 'priced-cable', colorId: 'black', quantity: 2 }]);
+});
+
+test('database monitor reconnects automatically after a connection drop', async () => {
+  await startDbMonitor();
+  await disconnectDb();
+  const deadline = Date.now() + 8000;
+  while (mongoose.connection.readyState !== 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(mongoose.connection.readyState, 1);
+  const health = await request(app).get('/api/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.body, { ok: true, db: 'connected' });
 });

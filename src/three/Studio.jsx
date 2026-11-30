@@ -8,9 +8,10 @@ export class SafeBoundary extends Component {
   }
   componentDidCatch(err) {
     console.warn('Scene part failed to load:', err);
+    this.props.onError?.();
   }
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? (this.props.fallback || <mesh><sphereGeometry args={[0.8, 16, 12]} /><meshBasicMaterial color="#262626" wireframe /></mesh>) : this.props.children;
   }
 }
 

@@ -1,3 +1,5 @@
+import { fromCents, toCents } from '../../shared/money.js';
+
 export default function OrderView({ order }) {
   return (
     <>
@@ -13,7 +15,7 @@ export default function OrderView({ order }) {
                 {item.colorName} · × {item.quantity} · ${item.unitPrice} each
               </p>
             </div>
-            <p className="cart-line-price">${item.unitPrice * item.quantity}</p>
+            <p className="cart-line-price">${fromCents(toCents(item.unitPrice) * item.quantity).toFixed(2)}</p>
           </li>
         ))}
       </ul>

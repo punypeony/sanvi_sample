@@ -38,7 +38,7 @@ Cancelling an order before shipment puts stock back only when that order had res
 
 Sign in at `/login`, or create an account at `/register`. The password needs 12 characters. The navbar shows the account name while you are signed in.
 
-Forgot password always answers the same way. When the email is registered, the API process logs a reset link. That log is the stand-in for a real email provider.
+Forgot password always answers the same way. Outside production, the API logs the reset link for local testing. In production it logs only a generic event, without email, token, or URL. Configure a real email provider before going live.
 
 Order history is available to the signed-in account that placed an order. Guest orders can be viewed on the confirmation screen only; guest order lookup and guest-order attachment have been removed. New accounts and admin-created accounts require a Gmail address. Gmail dots and `+tags` are ignored for uniqueness. Login still accepts the seeded `example.com` accounts.
 
@@ -104,11 +104,12 @@ The suite is `npm test`.
 - The session cookie `noir.sid` is httpOnly, `SameSite=Lax`, and `Secure` only when `NODE_ENV` is production. The CSRF cookie is readable by the page so the double-submit header can be set.
 - CORS allows requests with no `Origin`, and the exact `CLIENT_ORIGIN`. Any other origin is refused.
 - Login, logout, checkout, and every other state change require `x-csrf-token` to match the CSRF cookie.
-- `/api` is limited to 300 requests per 15 minutes. Posts to `/api/auth` are limited to 10. The JSON body cap is 100kb. Keys that start with `$` are rejected.
+- `/api` is limited to 300 requests per 15 minutes. Posts to `/api/auth` are limited to 10. The JSON body cap is 32kb; multipart images are capped at 2 MB. Keys that start with `$` are rejected.
 - State-changing routes validate the body with zod. Order numbers and product ids in the path are length-capped. Image uploads are limited to 2 MB and must be JPEG, PNG, or WebP by magic bytes.
 - `.env` is gitignored. `.env.example` has no real secret. The seed prints the two placeholder passwords once and does not write them into the repo.
-- Access logs are the request line only. The email seam logs a reset link and an order number, and it does not log the address.
-- `npm audit` on 21 Nov 2026: the API has one high finding, zod 3.25.76 (`GHSA-mrhx-c7xc-m3w5`). The fix is zod 4, which is a breaking upgrade, so this tree stays on zod 3. The shop has four moderate findings, all under the dev-only `@gltf-transform/cli` model tool (`glob` / `minimatch`). `npm audit fix --force` was not run.
+- Access logs contain only method, query-free path, status, and response time. They omit request bodies, emails, tokens, and cookies. The development email seam logs reset links; production logs only a generic reset-request event.
+- Order status changes use a conditional single-document transition before restoring inventory. A process crash after the order is marked cancelled but before inventory restoration can leave stock short; the server logs this case and requires manual inventory reconciliation. Restoring stock before the transition could double-restock on a race, so the conditional transition is the safe ordering on standalone MongoDB.
+- The API starts while MongoDB is unavailable, reports `{ "db": "down" }` from `/api/health` with status 503, returns a standard temporary-service error from other API routes, and reconnects with backoff. Start MongoDB with `docker compose up -d` or run a local `mongod`.
 
 The suite covers Gmail canonicalization and duplicate handling, generic example.com login, COD validation and lifecycle, inventory and idempotency, protected admin routes, user CRUD and both deletion paths, stale edits, session invalidation, last-admin/self guardrails, and audit redaction.
 
@@ -116,7 +117,7 @@ The suite covers Gmail canonicalization and duplicate handling, generic example.
 
 - Gmail validation checks address format and canonical uniqueness only; there is no ownership verification.
 - Cash on Delivery has no online payment processor. Collection is recorded manually after delivery.
-- Password reset links and order confirmations are logged by the API instead of being sent through a real email provider.
+- Password reset links are logged only outside production; production logs no reset PII. Order confirmations are logged by the API instead of being sent through a real email provider.
 - Shipping uses the placeholder $12 / free over $50 rule and is not connected to a carrier quote.
 - Product images use local storage and need a durable object store for a multi-instance deployment.
 

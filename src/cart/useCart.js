@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { cachedProduct, catalogContains, getCatalogVersion, subscribeCatalog } from '../data/catalogCache';
 import { flagship, getProductById } from '../data/products';
 import { FREE_SHIPPING_AT, SHIPPING_PLACEHOLDER } from '../../shared/shipping.js';
+import { calculateTotals, fromCents, toCents } from '../../shared/money.js';
 import { cartLinesForAccount, discardLegacyUnownedCart } from './cartOwnership';
 
 // Cart seam. Components talk to this module and nothing else.
@@ -229,14 +230,14 @@ export function releaseUser() {
 export function describeLine(line) {
   const item = productFor(line.productId);
   const color = item?.colorways.find((entry) => entry.id === line.colorId) || null;
-  const unit = color ? color.price : 0;
+  const unit = color ? fromCents(toCents(color.price)) : 0;
   return {
     item,
     color,
     name: item ? item.name : line.productId,
     colorName: color ? color.name : line.colorId,
     unit,
-    total: unit * line.quantity,
+    total: fromCents(toCents(unit) * line.quantity),
     image: item?.images[0] || null,
     category: item?.category || 'headphones',
     stock: color?.stock || 'out_of_stock',
@@ -246,9 +247,7 @@ export function describeLine(line) {
 }
 
 export function summarize(list) {
-  const subtotal = list.reduce((sum, line) => sum + describeLine(line).total, 0);
-  const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING_AT ? 0 : SHIPPING_PLACEHOLDER;
-  return { subtotal, shipping, total: subtotal + shipping };
+  return calculateTotals(list.map((line) => ({ unitPrice: describeLine(line).unit, quantity: line.quantity })));
 }
 
 export function getCartOpen() {

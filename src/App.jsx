@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router';
+import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { useAccount, useAccountSync } from './auth/account';
 import RequireUser from './auth/RequireUser';
 import { isStoryPath } from './data/products';
@@ -25,6 +25,24 @@ const OrderStatus = lazy(() => import('./pages/OrderStatus'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const STORAGE_KEY = 'noir-color';
+
+class SafeView extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <section className="route-error-state" role="alert"><p className="route-kicker">Something went wrong</p><h1>This page could not load.</h1><button type="button" onClick={() => window.location.reload()}>Reload</button><Link to="/">Go home</Link></section>;
+  }
+}
+
+function RouteContent({ context }) {
+  const { pathname } = useLocation();
+  return <SafeView key={pathname}><Suspense fallback={<RouteFallback />}><Outlet context={context} /></Suspense></SafeView>;
+}
+
+function StageFailure() {
+  return <div className="stage-static-fallback" role="status"><span>Product preview unavailable</span><button type="button" onClick={() => window.location.reload()}>Retry</button></div>;
+}
 
 function readInitialColor() {
   try {
@@ -147,14 +165,12 @@ function Shell() {
       <AuthModal />
       <p id="route-announcer" className="sr-only" aria-live="polite" />
       {story && (
-        <Suspense fallback={null}>
+        <SafeView key={pathname}><Suspense fallback={<StageFailure />}>
           <Stage colorId={colorId} />
-        </Suspense>
+        </Suspense></SafeView>
       )}
       <main id="main" className="page">
-        <Suspense fallback={<RouteFallback />}>
-          <Outlet context={{ colorId, onColorChange: setColorId }} />
-        </Suspense>
+        <RouteContent context={{ colorId, onColorChange: setColorId }} />
       </main>
     </>
   );
@@ -166,9 +182,11 @@ export default function App() {
       <Route
         path="admin/*"
         element={(
-          <Suspense fallback={<p className="admin-boot">Loading admin</p>}>
-            <AdminEntry />
-          </Suspense>
+          <SafeView>
+            <Suspense fallback={<p className="admin-boot">Loading admin</p>}>
+              <AdminEntry />
+            </Suspense>
+          </SafeView>
         )}
       />
       <Route element={<Shell />}>

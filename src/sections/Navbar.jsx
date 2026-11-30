@@ -5,6 +5,7 @@ import CartDrawer from '../cart/CartDrawer';
 import { useAccount } from '../auth/account';
 import { setCartOpen, useCart, useCartOpen } from '../cart/useCart';
 import { flagshipPath } from '../data/products';
+import { shouldCloseCartForPathChange } from '../cart/cartRoute';
 import { ScrollTrigger, prefersReducedMotion, useGSAP } from '../scroll/gsap';
 import { getLenis, subscribeScroll } from '../scroll/useSmoothScroll';
 
@@ -41,6 +42,7 @@ export default function Navbar() {
   const [badgeBump, setBadgeBump] = useState(false);
   const location = useLocation();
   const { pathname } = location;
+  const previousPathname = useRef(null);
   const onHome = pathname === '/';
   const account = useAccount();
   const signedIn = account.data;
@@ -185,7 +187,8 @@ export default function Navbar() {
   };
 
   useEffect(() => {
-    setCartOpen(false);
+    if (shouldCloseCartForPathChange(previousPathname.current, pathname)) setCartOpen(false);
+    previousPathname.current = pathname;
   }, [pathname]);
 
   // Gets a backdrop once the page has moved, so links stay readable over content.
