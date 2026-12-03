@@ -10,6 +10,8 @@ import { newToken } from '../utils/session.js';
 let migration;
 const MIGRATION_ID = 'reviews-instant-publish-v1';
 
+export function resetReviewMigrationState() { migration = null; }
+
 export function ensureReviewMigration() {
   if (!migration) {
     migration = runReviewMigration().catch((error) => {
@@ -124,7 +126,6 @@ export async function listProductReviews(slug, userId) {
 }
 
 export async function createReview({ slug, userId, rating, text, productId }) {
-  await ensureReviewMigration();
   const product = await Product.findOne({ slug, active: true });
   if (!product) throw new HttpError(404, 'Product not found.');
   if (productId && productId !== product.id) throw new HttpError(400, 'This review does not match the product page.');
@@ -156,7 +157,6 @@ export async function createReview({ slug, userId, rating, text, productId }) {
 }
 
 export async function listAdminReviews(query) {
-  await ensureReviewMigration();
   const filter = {};
   if (query.productId) filter.productId = query.productId;
   if (query.rating) filter.rating = query.rating;
@@ -190,7 +190,6 @@ export async function listAdminReviews(query) {
 }
 
 export async function setReviewStatus({ id, status, actorId }) {
-  await ensureReviewMigration();
   const current = await Review.findOne({ id });
   if (!current) throw new HttpError(404, 'Review not found.');
   if (current.status === status) throw new HttpError(409, 'This review already changed. Reload the list.');
@@ -204,7 +203,6 @@ export async function setReviewStatus({ id, status, actorId }) {
 }
 
 export async function deleteReview({ id, confirmation, actorId }) {
-  await ensureReviewMigration();
   const current = await Review.findOne({ id });
   if (!current) throw new HttpError(404, 'Review not found.');
   if (confirmation !== current.id) throw new HttpError(422, 'Type the review ID to confirm deletion.');
@@ -216,7 +214,6 @@ export async function deleteReview({ id, confirmation, actorId }) {
 }
 
 export async function getReviewPrompt(userId, { all = false } = {}) {
-  await ensureReviewMigration();
   const cutoff = new Date(Date.now() - 90 * 86_400_000);
   const orders = await Order.find({ userId, placeholder: false, status: 'delivered', deliveredAt: { $gte: cutoff } }).sort({ deliveredAt: 1 }).select('items.productId deliveredAt').lean();
   const productIds = [...new Set(orders.flatMap((order) => order.items.map((item) => item.productId)))];
@@ -255,7 +252,6 @@ export async function updateReviewPromptState({ userId, productId, action }) {
 }
 
 export async function listReviewableProducts(userId) {
-  await ensureReviewMigration();
   const orders = await Order.find({ userId, placeholder: false, status: 'delivered' }).sort({ deliveredAt: -1, createdAt: -1 }).select('items.productId deliveredAt createdAt').lean();
   const productIds = [...new Set(orders.flatMap((order) => order.items.map((item) => item.productId)))];
   if (!productIds.length) return { products: [] };

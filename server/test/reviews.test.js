@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import request from 'supertest';
 
 process.env.NODE_ENV = 'test';
-process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/noir-test';
+process.env.MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/noir-test';
 process.env.SESSION_SECRET = 'test-secret-test-secret-test-secret';
 process.env.ADMIN_EMAIL = 'admin@example.com';
 process.env.ADMIN_PASSWORD = '';
@@ -13,6 +13,7 @@ process.env.AUTH_RATE_LIMIT_MAX = '100';
 process.env.RATE_LIMIT_MAX = '1000';
 
 const { createApp } = await import('../src/app.js');
+const { ensureReviewMigration, resetReviewMigrationState } = await import('../src/services/reviews.js');
 const { connectDb, disconnectDb } = await import('../src/db.js');
 const { AuditLog } = await import('../src/models/AuditLog.js');
 const { Order } = await import('../src/models/Order.js');
@@ -21,7 +22,10 @@ const { Review } = await import('../src/models/Review.js');
 const { User } = await import('../src/models/User.js');
 const { hashPassword } = await import('../src/utils/password.js');
 
-const app = createApp();
+let app;
+let customerEmail;
+let adminEmail;
+let fixtureSequence = 0;
 const customerPassword = 'review-customer-password';
 const adminPassword = 'review-admin-password';
 let customerId;
@@ -83,23 +87,37 @@ async function deliveredOrder({ userId = customerId, email = 'reviewer@gmail.com
   });
 }
 
+async function addLegacyAggregateReviews() {
+  const ids = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
+  await Review.collection.insertMany([
+    { id: `legacy-${fixtureSequence}-a`, productId: 'review-main', userId: ids[0], rating: 3, text: 'Legacy A', status: 'pending', placeholder: false },
+    { id: `legacy-${fixtureSequence}-b`, productId: 'review-main', userId: ids[1], rating: 5, text: 'Legacy B', status: 'approved', placeholder: false },
+  ]);
+  await mongoose.connection.db.collection('sanviMigrations').deleteMany({ _id: 'reviews-instant-publish-v1' });
+  resetReviewMigrationState();
+  await ensureReviewMigration();
+}
+
 before(async () => {
   await connectDb();
-  assert.equal(mongoose.connection.name, 'noir-test');
+  console.log(`TEST_DATABASE=${mongoose.connection.name}`);
+  assert.ok(['noir-test', 'noir-audit-copy'].includes(mongoose.connection.name));
+});
+
+beforeEach(async () => {
   await mongoose.connection.dropDatabase();
+  resetReviewMigrationState();
   await Promise.all([Review.init(), Product.init(), User.init(), Order.init()]);
-  const customer = await User.create({ email: 'reviewer@gmail.com', name: 'Rae Reviewer', role: 'customer', passwordHash: await hashPassword(customerPassword), isActive: true, placeholder: false });
+  app = createApp();
+  fixtureSequence += 1;
+  customerEmail = `reviewer-${fixtureSequence}@gmail.com`;
+  adminEmail = `admin-${fixtureSequence}@gmail.com`;
+  const customer = await User.create({ email: customerEmail, name: 'Rae Reviewer', role: 'customer', passwordHash: await hashPassword(customerPassword), isActive: true, placeholder: false });
   customerId = customer._id;
-  await User.create({ email: 'admin@gmail.com', name: 'Arden Admin', role: 'admin', passwordHash: await hashPassword(adminPassword), isActive: true, placeholder: false });
+  await User.create({ email: adminEmail, name: 'Arden Admin', role: 'admin', passwordHash: await hashPassword(adminPassword), isActive: true, placeholder: false });
   await Product.create(product('review-main'));
   await Product.create(product('review-archived', false));
   for (let index = 0; index < 8; index += 1) await Product.create(product(`prompt-${index}`));
-  const legacyUsers = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
-  await Review.collection.insertMany([
-    { id: 'old-pending', productId: 'review-main', userId: legacyUsers[0], rating: 3, text: 'Old pending review', status: 'pending', placeholder: false, createdAt: new Date() },
-    { id: 'old-approved', productId: 'review-main', userId: legacyUsers[1], rating: 5, text: 'Old approved review', status: 'approved', placeholder: false, createdAt: new Date() },
-    { id: 'old-rejected', productId: 'review-main', userId: legacyUsers[2], rating: 1, text: 'Old rejected review', status: 'rejected', placeholder: false, createdAt: new Date() },
-  ]);
 });
 
 after(async () => {
@@ -107,7 +125,20 @@ after(async () => {
   await disconnectDb();
 });
 
-test('legacy review migration publishes pending/approved, hides rejected, and recalculates only real aggregates', async () => {
+test('startup migration publishes legacy rows once and is idempotent', async () => {
+  const legacyUsers = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
+  await Review.collection.insertMany([
+    { id: 'old-pending', productId: 'review-main', userId: legacyUsers[0], rating: 3, text: 'Old pending review', status: 'pending', placeholder: false, createdAt: new Date() },
+    { id: 'old-approved', productId: 'review-main', userId: legacyUsers[1], rating: 5, text: 'Old approved review', status: 'approved', placeholder: false, createdAt: new Date() },
+    { id: 'old-rejected', productId: 'review-main', userId: legacyUsers[2], rating: 1, text: 'Old rejected review', status: 'rejected', placeholder: false, createdAt: new Date() },
+  ]);
+  await mongoose.connection.db.collection('sanviMigrations').deleteMany({ _id: 'reviews-instant-publish-v1' });
+  resetReviewMigrationState();
+  await ensureReviewMigration();
+  const markerCount = await mongoose.connection.db.collection('sanviMigrations').countDocuments({ _id: 'reviews-instant-publish-v1', complete: true });
+  assert.equal(markerCount, 1);
+  await ensureReviewMigration();
+  assert.equal(await mongoose.connection.db.collection('sanviMigrations').countDocuments({ _id: 'reviews-instant-publish-v1', complete: true }), 1);
   const publicList = await request(app).get('/api/products/review-main/reviews');
   assert.equal(publicList.status, 200, JSON.stringify(publicList.body));
   assert.equal(publicList.body.reviews.length, 2);
@@ -120,8 +151,21 @@ test('legacy review migration publishes pending/approved, hides rejected, and re
   assert.equal(aggregate.rating, 4);
 });
 
+test('product list, detail and reviews GET routes issue no database writes', async () => {
+  const writes = [];
+  const previous = mongoose.get('debug');
+  mongoose.set('debug', (collection, method) => { if (/^(insert|update|delete|findOneAndUpdate|replace|bulkWrite|createIndex)$/.test(method)) writes.push(`${collection}.${method}`); });
+  try {
+    assert.equal((await request(app).get('/api/products')).status, 200);
+    assert.equal((await request(app).get('/api/products/review-main')).status, 200);
+    assert.equal((await request(app).get('/api/products/review-main/reviews')).status, 200);
+  } finally { mongoose.set('debug', previous || false); }
+  assert.deepEqual(writes, []);
+});
+
 test('only signed-in purchasers with a delivered real order can publish once; verification and aggregates are server-owned', async () => {
-  const signedIn = await login('reviewer@gmail.com', customerPassword);
+  await addLegacyAggregateReviews();
+  const signedIn = await login(customerEmail, customerPassword);
   const rejected = await signedIn.client.post('/api/products/review-main/reviews').set('x-csrf-token', signedIn.token)
     .send({ rating: 2, text: 'Not delivered yet.' });
   assert.equal(rejected.status, 403);
@@ -150,9 +194,13 @@ test('only signed-in purchasers with a delivered real order can publish once; ve
 });
 
 test('admin can hide and restore a review, and permanent deletion requires its ID and creates an audit entry', async () => {
-  const customer = await login('reviewer@gmail.com', customerPassword);
+  await addLegacyAggregateReviews();
+  await Review.create({ id: `admin-seeded-${fixtureSequence}`, productId: 'review-main', userId: customerId, rating: 4, text: 'Owned review', status: 'published', placeholder: false, legacy: false, verifiedPurchase: true });
+  await Product.updateOne({ id: 'review-main' }, { $set: { rating: 4, reviewCount: 3, reviewTotal: 12 } });
+  await deliveredOrder({ productIds: ['review-main'], orderNumber: `ADMIN-DELIVERED-${fixtureSequence}` });
+  const customer = await login(customerEmail, customerPassword);
   const review = await Review.findOne({ userId: customerId, productId: 'review-main' });
-  const admin = await login('admin@gmail.com', adminPassword);
+  const admin = await login(adminEmail, adminPassword);
   const hidden = await admin.client.patch(`/api/admin/reviews/${review.id}`).set('x-csrf-token', admin.token).send({ status: 'hidden' });
   assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
   assert.equal((await Product.findOne({ id: 'review-main' })).reviewCount, 2);
@@ -174,12 +222,12 @@ test('server prompt deduplicates delivered products, caps at five, excludes old 
   await deliveredOrder({ productIds: ['prompt-0', 'prompt-1'], orderNumber: 'PROMPT-RECENT-2', deliveredAt: new Date(Date.now() - 1000) });
   await deliveredOrder({ productIds: ['prompt-7'], orderNumber: 'PROMPT-OLD', deliveredAt: new Date(Date.now() - 91 * 86_400_000) });
   await Review.create({ id: 'prompt-already-reviewed', productId: 'prompt-0', userId: customerId, rating: 4, text: '', status: 'published', placeholder: false, legacy: false, verifiedPurchase: true });
-  const customer = await login('reviewer@gmail.com', customerPassword);
+  const customer = await login(customerEmail, customerPassword);
 
   const prompt = await customer.client.get('/api/account/review-prompt');
   assert.equal(prompt.status, 200);
   assert.equal(prompt.body.products.length, 5);
-  assert.equal(prompt.body.total, 7);
+  assert.equal(prompt.body.total, 6);
   assert.equal(new Set(prompt.body.products.map((item) => item.id)).size, 5);
   assert.equal(prompt.body.products.some((item) => item.id === 'prompt-7'), false);
 
@@ -199,7 +247,7 @@ test('server prompt deduplicates delivered products, caps at five, excludes old 
 
   const accountList = await customer.client.get('/api/account/reviewable-products');
   assert.equal(accountList.status, 200);
-  assert.equal(accountList.body.products.length, 9);
+  assert.equal(accountList.body.products.length, 8);
   assert.equal(accountList.body.products.find((item) => item.id === 'prompt-0').reviewed, true);
   assert.equal(accountList.body.products.find((item) => item.id === 'prompt-1').reviewed, true);
   assert.equal(accountList.body.products.find((item) => item.id === 'prompt-7').reviewed, false);

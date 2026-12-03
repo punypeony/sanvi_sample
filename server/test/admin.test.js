@@ -55,6 +55,7 @@ async function signIn(email, password) {
 
 before(async () => {
   await connectDb();
+  console.log(`TEST_DATABASE=${mongoose.connection.name}`);
   assert.equal(mongoose.connection.name, 'noir-test');
   await mongoose.connection.dropDatabase();
   await User.create({

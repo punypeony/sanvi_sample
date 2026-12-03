@@ -18,6 +18,7 @@ const STATUSES = ['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'can
 
 before(async () => {
   await connectDb();
+  console.log(`TEST_DATABASE=${mongoose.connection.name}`);
   assert.equal(mongoose.connection.name, 'noir-test');
   await mongoose.connection.dropDatabase();
 });

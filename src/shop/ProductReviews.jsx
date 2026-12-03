@@ -66,7 +66,7 @@ export default function ProductReviews({ product }) {
 
   const list = reviews.data?.reviews || [];
   const ownReview = reviews.data?.myReview;
-  const rating = reviews.data?.rating ?? product.rating;
+  const currentRating = reviews.data?.rating ?? product.rating;
   const reviewCount = reviews.data?.reviewCount ?? product.reviewCount;
 
   return (
@@ -75,7 +75,7 @@ export default function ProductReviews({ product }) {
       <p>
         {product.placeholder
           ? 'Customer ratings are based on published reviews.'
-          : `${Number(rating || 0).toFixed(1)} / 5 from ${(reviewCount || 0).toLocaleString('en-US')} reviews.`}
+          : `${Number(currentRating || 0).toFixed(1)} / 5 from ${(reviewCount || 0).toLocaleString('en-US')} reviews.`}
       </p>
       {reviews.isPending ? <p role="status">Loading reviews.</p> : null}
       {reviews.isError ? <p className="form-alert" role="alert">{reviews.error.message}</p> : null}
