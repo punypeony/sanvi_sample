@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { envelope } from './envelope.js';
 import { slugParams } from './products.js';
 
-export const listSchema = envelope(z.object({}).optional(), slugParams);
+export const listSchema = envelope(z.object({}).optional(), slugParams, z.object({
+  sort: z.enum(['newest', 'highest', 'lowest']).default('newest'),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  rating: z.coerce.number().int().min(1).max(5).optional(),
+}));
 
 export const createSchema = envelope(z.object({
   rating: z.number().int().min(1).max(5),

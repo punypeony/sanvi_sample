@@ -10,7 +10,7 @@ const xss = '<img src=x onerror="window.__xss=1"><svg onload="window.__xss=2">';
 const product = {
   id: 'travel-case', slug: 'travel-case', name: `Travel case ${xss}`, tagline: `Made for travel ${xss}`,
   price: 49, compareAtPrice: null, category: 'accessories', featured: true, flagship: false, placeholder: true,
-  features: ['Protective shell'], specs: [], rating: 4.8, reviewCount: 1,
+  features: ['Protective shell'], specs: [], rating: 5, reviewCount: 1,
   images: [{ id: 'case', alt: `Case ${xss}`, src: '' }], relatedIds: [], fitsIds: [],
   colorways: [{ id: 'black', name: `Black ${xss}`, price: 49, stock: 'in_stock', stockCount: 8 }],
 };
@@ -58,7 +58,10 @@ async function makePage({ role = 'guest', seededCart = false, fail = new Map(), 
     if (path === '/api/auth/login' && method === 'POST') return route.fulfill({ json: role === 'admin' ? adminUser : customer });
     if (path === '/api/products' && method === 'GET') return route.fulfill({ json: { products: [product], colors: [{ id: 'black', name: 'Black', count: 1 }], total: 1, pages: 1, page: 1 } });
     if (path === `/api/products/${product.slug}`) return route.fulfill({ json: { product, related: [], fits: [] } });
-    if (path === `/api/products/${product.slug}/reviews` && method === 'GET') return route.fulfill({ json: { reviews: [review] } });
+    if (path === `/api/products/${product.slug}/reviews` && method === 'GET') return route.fulfill({ json: {
+      reviews: [review], myReview: null, canReview: false, isAdmin: false, rating: 5, reviewCount: 1,
+      distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 1 }, page: 1, pages: 1, total: 1, placeholder: true,
+    } });
     if (path === '/api/cart/merge') return route.fulfill({ json: { lines: seededCart ? [cartLine] : [] } });
     if (path === '/api/cart' && method === 'GET') return route.fulfill({ json: { lines: seededCart ? [cartLine] : [] } });
     if (path === '/api/cart' && method === 'PUT') return route.fulfill({ json: { lines: JSON.parse(req.postData() || '{}').lines || [] } });
@@ -121,6 +124,7 @@ test('XSS payloads in catalog, reviews, and URL state render inertly', async () 
   assert.equal(await page.evaluate(() => window.__xss), 0);
   assert.equal(await page.locator('img[src="x"]').count(), 0);
   await open(page, `/products/${product.slug}`);
+  await page.locator('#reviews').scrollIntoViewIfNeeded();
   await page.getByText(`Review ${xss}`, { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.__xss), 0);
   assert.equal(await page.locator('img[src="x"]').count(), 0);

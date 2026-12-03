@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { getProductById } from '../data/products';
 import { addToCart, setCartOpen } from '../cart/useCart';
-import ProductReviews from '../shop/ProductReviews';
+import DeferredProductReviews from '../components/DeferredProductReviews';
 import ProductGallery from '../components/ProductGallery';
 import ProductImage from '../components/ProductImage';
 import PageReady from './PageReady';
+import StarDisplay from '../components/StarDisplay';
 
 const QTY_MIN = 1;
 const QTY_MAX = 9;
@@ -72,7 +73,7 @@ export default function Standard({ product }) {
           <h1>{product.name}</h1>
           <p className="flagship-rating">
             <a href="#reviews">
-              {product.placeholder ? 'Demo rating · See customer reviews' : `${Number(product.rating || 0).toFixed(1)} / 5 · ${product.reviewCount.toLocaleString('en-US')} reviews`}
+              {product.reviewCount > 0 ? <><StarDisplay value={product.rating} /> <span>{Number(product.rating).toFixed(1)} · {product.reviewCount} {product.reviewCount === 1 ? 'review' : 'reviews'}</span></> : 'No reviews yet · See customer reviews'}
             </a>
           </p>
           <p className="product-price">
@@ -165,7 +166,7 @@ export default function Standard({ product }) {
         </table>
       </section>
 
-      <ProductReviews product={product} />
+      <DeferredProductReviews product={product} />
 
       {related.length > 0 && (
         <section className="product-section" aria-labelledby="related-title">

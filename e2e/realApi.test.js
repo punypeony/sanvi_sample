@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 
 const ROOT = process.cwd();
 const SERVER = `${ROOT}/server`;
-const DB = `sanvi-e2e-${Date.now()}`;
+const DB = 'noir-audit-copy';
 const ADMIN_EMAIL = 'admin@example.com';
 const ADMIN_PASSWORD = 'Playwright-Admin-2026!';
 const BASE = 'http://127.0.0.1:5174';
@@ -68,6 +68,7 @@ async function goto(page, url) {
 }
 
 before(async () => {
+  process.stdout.write(await run(process.execPath, ['--input-type=module', '-e', 'import mongoose from "mongoose"; await mongoose.connect(process.env.MONGODB_URI); console.log(`BROWSER_TEST_DATABASE=${mongoose.connection.name}`); if (mongoose.connection.name !== "noir-audit-copy") { await mongoose.disconnect(); process.exit(2); } await mongoose.disconnect();'], SERVER));
   await run(process.execPath, ['src/seed.js'], SERVER);
   apiProcess = launch(process.execPath, ['src/index.js'], SERVER);
   webProcess = launch(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'vite.playwright.config.js'], ROOT);
@@ -80,7 +81,7 @@ after(async () => {
   await browser?.close();
   await stop(webProcess);
   await stop(apiProcess);
-  await run(process.execPath, ['--input-type=module', '-e', 'import mongoose from "mongoose"; await mongoose.connect(process.env.MONGODB_URI); await mongoose.connection.dropDatabase(); await mongoose.disconnect();'], SERVER);
+  process.stdout.write(await run(process.execPath, ['--input-type=module', '-e', 'import mongoose from "mongoose"; await mongoose.connect(process.env.MONGODB_URI); console.log(`CLEANUP_DATABASE=${mongoose.connection.name}`); if (mongoose.connection.name !== "noir-audit-copy") { await mongoose.disconnect(); process.exit(2); } await mongoose.connection.dropDatabase(); console.log("DROPPED=noir-audit-copy"); await mongoose.disconnect();'], SERVER));
 });
 
 test('real API: Gmail auth, cart, COD, guest lookup, reset, and admin status write', async () => {
@@ -194,7 +195,7 @@ test('real API: Gmail auth, cart, COD, guest lookup, reset, and admin status wri
   await goto(page, BASE);
   const reviewPrompt = page.getByRole('dialog', { name: /how was travel case/i });
   await reviewPrompt.waitFor({ timeout: 12_000 });
-  await reviewPrompt.getByRole('radio', { name: '5 stars' }).check();
+  await reviewPrompt.getByRole('radio', { name: '5 out of 5 stars' }).check();
   await reviewPrompt.locator('textarea').fill('Comfortable on my commute. <script>not executed</script>');
   assert.equal(await page.locator('.review-prompt').count(), 1, 'rating and text updates keep the prompt open');
   await page.getByRole('button', { name: 'Submit review' }).click();
@@ -208,13 +209,34 @@ test('real API: Gmail auth, cart, COD, guest lookup, reset, and admin status wri
   const productReviewForm = page.locator('#reviews form');
   await productReviewForm.waitFor();
   const secondTab = await context.newPage();
+  const secondTabReviewRequests = [];
+  secondTab.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/products/slate/reviews') secondTabReviewRequests.push(`${request.method()} ${request.url()}`);
+  });
+  await secondTab.addInitScript(() => {
+    const getItem = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      if (key?.startsWith('sanvi-review-prompt-session:')) return 'shown';
+      return getItem.call(this, key);
+    };
+    window.__reviewStorageEvents = [];
+    window.addEventListener('storage', (event) => {
+      if (event.key === 'sanvi-review-prompt-refresh') window.__reviewStorageEvents.push(event.newValue);
+    });
+  });
   await goto(secondTab, `${BASE}/products/slate#reviews`);
   await secondTab.locator('#reviews form').waitFor();
-  await productReviewForm.locator('select[name="rating"]').selectOption('4');
-  await productReviewForm.locator('textarea[name="text"]').fill('Written from the product page after delivery.');
+  await productReviewForm.getByRole('radio', { name: '4 out of 5 stars' }).check();
+  await productReviewForm.locator('textarea').fill('Written from the product page after delivery.');
   await productReviewForm.getByRole('button', { name: 'Publish review' }).click();
   await page.locator('#reviews [role="status"]').filter({ hasText: /review is published/i }).waitFor();
-  await secondTab.locator('#reviews .route-note').filter({ hasText: 'You have reviewed this product.' }).waitFor();
+  await secondTab.waitForTimeout(1500);
+  const secondTabReviewState = await secondTab.evaluate(() => ({
+    body: document.querySelector('#reviews .customer-review-write')?.innerText,
+    storageEvents: window.__reviewStorageEvents,
+    dialogs: document.querySelectorAll('.review-prompt[role="dialog"]').length,
+  }));
+  assert.match(secondTabReviewState.body || '', /You have already reviewed this product\./, JSON.stringify({ secondTabReviewState, secondTabReviewRequests }));
   assert.equal(await secondTab.locator('#reviews form').count(), 0, 'a second tab updates when this account publishes the review');
   await secondTab.close();
 
@@ -250,6 +272,7 @@ test('real API: Gmail auth, cart, COD, guest lookup, reset, and admin status wri
     const liveProduct = await page.evaluate(async () => (await (await fetch('/api/products/noir')).json()).product);
     throw new Error(`${error.message}\n${(await page.locator('.flagship-header').innerText()).slice(0, 400)}\ncolorway prices=${JSON.stringify(liveProduct.colorways.map(({ id, price }) => ({ id, price })))} productPrice=${liveProduct.price}`);
   });
+  await page.waitForFunction(() => document.querySelector('#buy .buy-price')?.textContent.includes('$421'));
 
   const publicRoutes = [
     '/', '/shop', '/products/noir', '/products/travel-case', '/checkout', '/orders', '/orders/NOIR-1005',

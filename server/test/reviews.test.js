@@ -163,6 +163,26 @@ test('product list, detail and reviews GET routes issue no database writes', asy
   assert.deepEqual(writes, []);
 });
 
+test('product review summaries use published real reviews and support rating filters and safe pagination', async () => {
+  const owners = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
+  await Review.insertMany([1, 4, 5].map((rating, index) => ({
+    id: `summary-${fixtureSequence}-${index}`, productId: 'review-main', userId: owners[index], rating,
+    text: 'Summary fixture', status: 'published', placeholder: false, legacy: false, verifiedPurchase: true,
+  })));
+  const all = await request(app).get('/api/products/review-main/reviews?page=1&sort=highest');
+  assert.equal(all.status, 200);
+  assert.equal(all.body.reviewCount, 3);
+  assert.equal(all.body.rating, 10 / 3);
+  assert.deepEqual(all.body.distribution, { 1: 1, 2: 0, 3: 0, 4: 1, 5: 1 });
+  assert.deepEqual(all.body.reviews.map((review) => review.rating), [5, 4, 1]);
+  const filtered = await request(app).get('/api/products/review-main/reviews?rating=4');
+  assert.equal(filtered.body.total, 1);
+  assert.equal(filtered.body.reviewCount, 3);
+  assert.equal(filtered.body.reviews[0].rating, 4);
+  const clamped = await request(app).get('/api/products/review-main/reviews?page=1000000');
+  assert.equal(clamped.status, 400);
+});
+
 test('only signed-in purchasers with a delivered real order can publish once; verification and aggregates are server-owned', async () => {
   await addLegacyAggregateReviews();
   const signedIn = await login(customerEmail, customerPassword);

@@ -8,6 +8,7 @@ import { useCartOpen } from '../cart/useCart';
 import { getLenis } from '../scroll/useSmoothScroll';
 import { scrollStore, subscribe as subscribeScroll } from '../scroll/scrollStore';
 import ProductImage from './ProductImage';
+import StarInput from './StarInput';
 
 const sessionKey = (userId) => `sanvi-review-prompt-session:${userId}`;
 const getScrollMode = () => scrollStore.mode;
@@ -26,7 +27,8 @@ export default function ReviewPrompt() {
   const scrollMode = useSyncExternalStore(subscribeScroll, getScrollMode, getScrollMode);
   const [calm, setCalm] = useState(false);
   const [index, setIndex] = useState(0);
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(0);
+  const [ratingError, setRatingError] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -127,7 +129,8 @@ export default function ReviewPrompt() {
       await api(`/api/account/review-prompt/${encodeURIComponent(product.id)}`, { method: 'PATCH', body: JSON.stringify({ action }) });
       if (action === 'dismiss') {
         setIndex(0);
-        setRating(5);
+        setRating(0);
+        setRatingError(false);
         setText('');
       } else {
         setIndex(eligible.length);
@@ -145,8 +148,12 @@ export default function ReviewPrompt() {
   async function submit(event) {
     event.preventDefault();
     if (pending) return;
-    setPending(true);
     setError('');
+    if (!rating) {
+      setRatingError(true);
+      return;
+    }
+    setPending(true);
     try {
       await api(`/api/products/${encodeURIComponent(product.slug)}/reviews`, {
         method: 'POST', body: JSON.stringify({ productId: product.id, rating, text }),
@@ -164,7 +171,8 @@ export default function ReviewPrompt() {
       finishTimer.current = window.setTimeout(() => {
         setThankYou(false);
         setText('');
-        setRating(5);
+        setRating(0);
+        setRatingError(false);
         setIndex(0);
         void refresh();
       }, 900);
@@ -187,15 +195,7 @@ export default function ReviewPrompt() {
           <h2 id="review-prompt-title">How was {product.name}?</h2>
           {query.data.total > eligible.length ? <p>There are {query.data.total - eligible.length} more products to review in your account.</p> : null}
           <form onSubmit={submit}>
-            <fieldset className="review-prompt-rating">
-              <legend>Your rating</legend>
-              <div role="radiogroup" aria-label="Rating">
-                {[1, 2, 3, 4, 5].map((value) => <label key={value}>
-                  <input type="radio" name="review-rating" value={value} checked={rating === value} onChange={() => setRating(value)} />
-                  <span aria-hidden="true">★</span><span className="sr-only">{value} {value === 1 ? 'star' : 'stars'}</span>
-                </label>)}
-              </div>
-            </fieldset>
+            <StarInput value={rating} onChange={(value) => { setRating(value); setRatingError(false); }} error={ratingError} />
             <label className="review-prompt-text">Your review (optional)
               <textarea value={text} maxLength={2000} onChange={(event) => setText(event.target.value)} rows={4} />
               <span>{text.length} / 2,000</span>

@@ -110,17 +110,34 @@ async function adjustAggregate(productId, countDelta, ratingDelta) {
   ], { updatePipeline: true });
 }
 
-export async function listProductReviews(slug, userId) {
+export async function listProductReviews(slug, user, query = {}) {
   const product = await Product.findOne({ slug, active: true });
   if (!product) throw new HttpError(404, 'Product not found.');
-  const reviews = await Review.find({ productId: product.id, status: 'published', placeholder: false }).sort({ createdAt: -1 }).limit(50).lean();
-  const mine = userId ? await Review.findOne({ productId: product.id, userId }).lean() : null;
+  const filter = { productId: product.id, status: 'published', placeholder: false };
+  if (query.rating) filter.rating = query.rating;
+  const sort = query.sort === 'highest' ? { rating: -1, createdAt: -1 } : query.sort === 'lowest' ? { rating: 1, createdAt: -1 } : { createdAt: -1 };
+  const page = Math.max(1, Math.min(1000, Number(query.page) || 1));
+  const [reviews, total, aggregate, mine, delivered] = await Promise.all([
+    Review.find(filter).sort(sort).skip((page - 1) * 50).limit(50).lean(),
+    Review.countDocuments(filter),
+    Review.aggregate([{ $match: { productId: product.id, status: 'published', placeholder: false } }, { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$rating' }, distribution: { $push: '$rating' } } }]),
+    user?._id ? Review.findOne({ productId: product.id, userId: user._id }).lean() : null,
+    user?._id && user.role === 'customer' ? Order.exists({ userId: user._id, placeholder: false, status: 'delivered', 'items.productId': product.id }) : false,
+  ]);
   const names = await authorNames(reviews);
+  const aggregateRow = aggregate[0] || { count: 0, total: 0, distribution: [] };
+  const distribution = Object.fromEntries([1, 2, 3, 4, 5].map((star) => [star, aggregateRow.distribution.filter((value) => value === star).length]));
   return {
     reviews: reviews.map((review) => present(review, names)),
     myReview: mine ? { id: mine.id, rating: mine.rating, text: mine.text, status: mine.status, verifiedPurchase: mine.verifiedPurchase, createdAt: mine.createdAt } : null,
-    rating: product.rating,
-    reviewCount: product.reviewCount,
+    canReview: Boolean(delivered) && !mine && user?.role === 'customer',
+    isAdmin: user?.role === 'admin',
+    rating: aggregateRow.count ? aggregateRow.total / aggregateRow.count : null,
+    reviewCount: aggregateRow.count,
+    distribution,
+    page,
+    pages: Math.max(1, Math.ceil(total / 50)),
+    total,
     placeholder: Boolean(product.placeholder),
   };
 }

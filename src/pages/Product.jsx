@@ -16,17 +16,8 @@ function CatalogProduct({ slug }) {
   return <Standard key={product.id} product={{ ...product, related, fits }} />;
 }
 
-function CatalogFlagship({ slug }) {
-  const query = useProduct(slug);
-  if (query.isPending) return <p className="sr-only">Loading</p>;
-  if (query.error?.status === 404) return <NotFound />;
-  if (query.isError) return <p className="form-alert" role="alert">{query.error.message}</p>;
-  const { product, related, fits } = query.data;
-  return <Flagship product={{ ...product, related, fits }} />;
-}
-
 export default function Product() {
   const { slug } = useParams();
-  if (slug === flagship.slug) return <CatalogFlagship slug={slug} />;
+  if (slug === flagship.slug) return <Flagship product={flagship} />;
   return <CatalogProduct slug={slug} />;
 }

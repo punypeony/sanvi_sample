@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import ProductImage from '../components/ProductImage';
+import StarDisplay from '../components/StarDisplay';
 import { swatchColor } from './swatches';
 
 function framesFor(product) {
@@ -87,13 +88,7 @@ export default function ShopCard({ product, open, onToggle, onClose, onAdd }) {
           {product.category}
           {product.flagship ? ' · flagship' : ''}
         </span>
-        <span className="shop-rating">
-          <span aria-label={`Rated ${product.rating} out of 5`}>{product.rating}</span>
-          <span aria-hidden="true"> · </span>
-          <span className="sr-only">from </span>
-          {product.placeholder ? 'Demo rating' : `${product.reviewCount.toLocaleString('en-US')} reviews`}
-          <span className="sr-only"> reviews</span>
-        </span>
+        {product.reviewCount > 0 ? <span className="shop-rating"><StarDisplay value={product.rating} size={14} /> <span>{product.reviewCount.toLocaleString('en-US')} {product.reviewCount === 1 ? 'review' : 'reviews'}</span></span> : null}
         <span className="catalog-price">
           {product.compareAtPrice && product.price < product.compareAtPrice ? (
             <s>${product.compareAtPrice}</s>

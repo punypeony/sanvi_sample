@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { product } from '../data/product';
+import { product as defaultProduct } from '../data/product';
 import { addToCart, setCartOpen } from '../cart/useCart';
 import { gsap, MQ, ScrollTrigger, prefersReducedMotion, useGSAP } from '../scroll/gsap';
 import { scrollStore } from '../scroll/scrollStore';
@@ -25,7 +25,7 @@ const PRESS_SCALE = 0.97;
 const QTY_MIN = 1;
 const QTY_MAX = 5;
 
-const OFFERS = product.colorways
+const DEFAULT_OFFERS = defaultProduct.colorways
   .filter((item) => COLORWAYS_BY_ID[item.id])
   .map((item) => ({ ...item, color: COLORWAYS_BY_ID[item.id] }));
 
@@ -83,7 +83,7 @@ function MaskedValue({ value }) {
   );
 }
 
-export default function Buy({ colorId, onColorChange }) {
+export default function Buy({ product = defaultProduct, colorId, onColorChange }) {
   const root = useRef(null);
   const addRef = useRef(null);
   const addedTimer = useRef(0);
@@ -91,7 +91,10 @@ export default function Buy({ colorId, onColorChange }) {
   const [note, setNote] = useState('');
   const [added, setAdded] = useState(false);
 
-  const offer = OFFERS.find((item) => item.id === colorId) || OFFERS[0];
+  const offers = product.colorways
+    .filter((item) => COLORWAYS_BY_ID[item.id])
+    .map((item) => ({ ...item, color: COLORWAYS_BY_ID[item.id] }));
+  const offer = offers.find((item) => item.id === colorId) || offers[0] || DEFAULT_OFFERS[0];
   const inStock = offer.stock === 'in_stock';
 
   useEffect(() => () => window.clearTimeout(addedTimer.current), []);
@@ -212,7 +215,7 @@ export default function Buy({ colorId, onColorChange }) {
         </p>
 
         <div className="buy-colors" role="radiogroup" aria-label="Color">
-          {OFFERS.map((item) => {
+          {offers.map((item) => {
             const unavailable = item.stock !== 'in_stock';
             return (
               <label key={item.id} className={`buy-swatch${unavailable ? ' is-unavailable' : ''}`}>

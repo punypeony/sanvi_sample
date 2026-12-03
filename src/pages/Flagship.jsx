@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router';
 import { getProductById } from '../data/products';
+import { useProduct } from '../data/useCatalog';
 import { addToCart, setCartOpen } from '../cart/useCart';
 import ProductImage from '../components/ProductImage';
 import Teardown from '../sections/Teardown';
 import Colorways from '../sections/Colorways';
 import Sound from '../sections/Sound';
 import Buy from '../sections/Buy';
-import Reviews from '../sections/Reviews';
+import StarDisplay from '../components/StarDisplay';
+import DeferredProductReviews from '../components/DeferredProductReviews';
 import Closer from '../sections/Closer';
 import { HERO_EXIT_SPIN } from '../sections/Hero';
 import PageReady from './PageReady';
@@ -42,7 +44,7 @@ function money(amount) {
   return `$${amount}`;
 }
 
-function FlagshipHeader({ product, colorId, onColorChange }) {
+function FlagshipHeader({ product, colorId, onColorChange, reviewSummary }) {
   const ref = useRef(null);
   const offer = product.colorways.find((item) => item.id === colorId) || product.colorways[0];
   const swatch = COLORWAYS_BY_ID[offer.id];
@@ -97,8 +99,8 @@ function FlagshipHeader({ product, colorId, onColorChange }) {
         <p className="route-kicker">Flagship</p>
         <h1 id="flagship-name">{product.name}</h1>
         <p className="flagship-rating">
-          <a href="#reviews">
-            {product.placeholder ? 'Demo rating · See customer reviews' : `${Number(product.rating || 0).toFixed(1)} / 5 · ${product.reviewCount.toLocaleString('en-US')} reviews`}
+          <a href="#reviews" aria-label="Customer reviews">
+            {reviewSummary?.reviewCount > 0 ? <><StarDisplay value={reviewSummary.rating} /> <span>{reviewSummary.rating.toFixed(1)} · {reviewSummary.reviewCount} {reviewSummary.reviewCount === 1 ? 'review' : 'reviews'}</span></> : reviewSummary ? 'No reviews yet · See customer reviews' : 'See customer reviews'}
           </a>
         </p>
         <p className="flagship-price">{money(offer.price)}</p>
@@ -214,8 +216,23 @@ function BuyBar({ product, colorId }) {
 
 export default function Flagship({ product }) {
   const { colorId, onColorChange } = useOutletContext();
+  // Product data carries the server-maintained real-review aggregate. Keep it
+  // non-blocking: the local story and 3D experience render before this returns.
+  // The full reviews list is fetched separately only when its section is near.
+  const productQuery = useProduct(product.slug);
+  const reviewSummary = productQuery.data?.product;
+  const pageProduct = reviewSummary ? {
+    ...product,
+    price: reviewSummary.price ?? product.price,
+    rating: reviewSummary.rating ?? 0,
+    reviewCount: reviewSummary.reviewCount ?? 0,
+    colorways: product.colorways.map((localColorway) => ({
+      ...localColorway,
+      ...(reviewSummary.colorways?.find((colorway) => colorway.id === localColorway.id) || {}),
+    })),
+  } : product;
   const related = product.relatedIds.map(getProductById).filter(Boolean);
-  const inStock = product.colorways.some((item) => item.stock === 'in_stock');
+  const inStock = pageProduct.colorways.some((item) => item.stock === 'in_stock');
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -227,23 +244,23 @@ export default function Flagship({ product }) {
     offers: {
       '@type': 'Offer',
       priceCurrency: 'USD',
-      price: product.price,
+      price: pageProduct.price,
       availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     },
-    ...(!product.placeholder && product.reviewCount > 0 ? { aggregateRating: {
+    ...(reviewSummary?.reviewCount > 0 ? { aggregateRating: {
       '@type': 'AggregateRating',
-      ratingValue: product.rating,
-      reviewCount: product.reviewCount,
+      ratingValue: reviewSummary.rating,
+      reviewCount: reviewSummary.reviewCount,
     } } : {}),
   };
 
   return (
     <div className="flagship-story">
-      <FlagshipHeader product={product} colorId={colorId} onColorChange={onColorChange} />
+      <FlagshipHeader product={pageProduct} colorId={colorId} onColorChange={onColorChange} reviewSummary={reviewSummary} />
       <Teardown />
       <Colorways />
       <Sound />
-      <Buy colorId={colorId} onColorChange={onColorChange} />
+      <Buy product={pageProduct} colorId={colorId} onColorChange={onColorChange} />
 
       <div className="section section--opaque flagship-after" data-stage-cover>
         <section id="specs" className="flagship-block" aria-labelledby="specs-title">
@@ -260,7 +277,7 @@ export default function Flagship({ product }) {
           </table>
         </section>
 
-        <Reviews />
+        <DeferredProductReviews product={product} />
 
         <section id="pairs" className="flagship-block" aria-labelledby="pairs-title">
           <h2 id="pairs-title">Pairs well with</h2>
@@ -293,11 +310,11 @@ export default function Flagship({ product }) {
         <Closer />
       </div>
 
-      <BuyBar product={product} colorId={colorId} />
+      <BuyBar product={pageProduct} colorId={colorId} />
       <StageCover />
       <PageReady
         title={`${product.name} — SANVI Audio`}
-        description={`${product.tagline} From $${Math.min(...product.colorways.map((item) => item.price))}. Placeholder catalogue.`}
+        description={`${product.tagline} From $${Math.min(...pageProduct.colorways.map((item) => item.price))}. Placeholder catalogue.`}
       />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
     </div>
