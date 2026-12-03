@@ -204,7 +204,7 @@ export default function Reviews() {
         <h2 id="reviews-title">Reviews</h2>
         <p className="reviews-score">
           <strong>{reviews.average.toFixed(1)}</strong>
-          <span> / 5 from {reviews.count.toLocaleString('en-US')} reviews</span>
+          <span> / 5 · placeholder demo rating from {reviews.count.toLocaleString('en-US')} demo reviews</span>
         </p>
       </header>
 

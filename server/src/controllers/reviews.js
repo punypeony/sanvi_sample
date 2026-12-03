@@ -1,8 +1,8 @@
-import { createReview, listApprovedReviews } from '../services/reviews.js';
+import { createReview, listProductReviews } from '../services/reviews.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const list = asyncHandler(async (req, res) => {
-  res.json(await listApprovedReviews(req.validated.params.slug));
+  res.json(await listProductReviews(req.validated.params.slug, req.user?._id));
 });
 
 export const create = asyncHandler(async (req, res) => {

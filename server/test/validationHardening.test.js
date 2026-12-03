@@ -154,7 +154,7 @@ test('generated mass-assignment matrix drops or rejects extra fields on mutation
   const mutations = [
     ['account profile', accountValidators.profileSchema, { body: { name: 'Buyer', addresses: [address] }, params: {}, query: {} }, ['name', 'addresses']],
     ['cart sync', linesBody, { body: { lines: [{ productId: 'matrix-product', colorId: 'black', quantity: 1 }] }, params: {}, query: {} }, ['lines']],
-    ['review submit', reviewValidators.createSchema, { body: { rating: 5, text: 'Good.' }, params: { slug: 'matrix-product' }, query: {} }, ['rating', 'text', 'colorway']],
+    ['review submit', reviewValidators.createSchema, { body: { rating: 5, text: 'Good.' }, params: { slug: 'matrix-product' }, query: {} }, ['rating', 'text', 'productId']],
     ['order create', checkoutSchema, { body: { email: 'buyer@example.com', phone: '09171234567', paymentMethod: 'cod', lines: [{ productId: 'matrix-product', colorId: 'black', quantity: 1 }], shippingAddress: { name: 'Buyer', line1: '1 Road', city: 'Cebu', region: 'Cebu', postal: '6000', country: 'Philippines' } }, params: {}, query: {} }, ['email', 'phone', 'paymentMethod', 'lines', 'shippingAddress']],
     ['product create', adminValidators.createProductSchema, { body: product, params: {}, query: {} }, Object.keys(product)],
     ['product update', adminValidators.updateProductSchema, { body: product, params: { id: product.id }, query: {} }, Object.keys(product)],
@@ -165,9 +165,9 @@ test('generated mass-assignment matrix drops or rejects extra fields on mutation
     ['admin user update', userValidators.updateUserSchema, { body: { name: 'Buyer', email: 'buyer@gmail.com', phone: '', role: 'customer', isActive: true, expectedUpdatedAt: version }, params: { id: '0123456789abcdef01234567' }, query: {} }, ['name', 'email', 'phone', 'role', 'isActive', 'expectedUpdatedAt']],
     ['admin password reset', userValidators.resetUserPasswordSchema, { body: { expectedUpdatedAt: version }, params: { id: '0123456789abcdef01234567' }, query: {} }, ['expectedUpdatedAt']],
     ['admin user delete', userValidators.deleteUserSchema, { body: { email: 'buyer@gmail.com', expectedUpdatedAt: version }, params: { id: '0123456789abcdef01234567' }, query: {} }, ['email', 'expectedUpdatedAt']],
-    ['review moderation', reviewValidators.moderateSchema, { body: { status: 'approved' }, params: { id: 'review-1' }, query: {} }, ['status']],
+    ['review moderation', reviewValidators.moderateSchema, { body: { status: 'hidden' }, params: { id: 'review-1' }, query: {} }, ['status']],
   ];
-  const fields = ['role', 'isActive', 'canonicalEmail', 'passwordHash', 'paymentStatus', 'status', 'stockCommitted', 'userId', 'price', 'rating', 'approved', 'createdAt'];
+  const fields = ['role', 'isActive', 'canonicalEmail', 'passwordHash', 'paymentStatus', 'status', 'stockCommitted', 'userId', 'price', 'rating', 'approved', 'verifiedPurchase', 'legacy', 'createdAt'];
   let tested = 0;
   for (const [route, schema, template, allowed] of mutations) {
     for (const field of fields) {

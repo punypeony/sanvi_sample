@@ -103,7 +103,7 @@ test('login does not reveal which part failed, and the session cookie is httpOnl
   assert.deepEqual(Object.keys(dashboard.body.kpis), ['booked', 'toCollect', 'collected', 'orders']);
   assert.equal(typeof dashboard.body.series[0].orderCount, 'number');
   assert.equal(typeof dashboard.body.series[0].total, 'number');
-  assert.ok(Array.isArray(dashboard.body.toDo.reviews));
+  assert.equal(Object.hasOwn(dashboard.body.toDo, 'reviews'), false);
 });
 
 test('a customer is rejected from the admin API', async () => {
@@ -421,17 +421,20 @@ test('admin user management validates, paginates, versions, resets, and deletes 
     shippingAddress: snapshot, subtotal: 100, shipping: 0, total: 100, status: 'delivered',
     paymentMethod: 'cod', paymentStatus: 'paid', paidAt: new Date(), idempotencyKey: 'phase3:order:1', stockCommitted: true,
   });
-  await Review.create({ id: 'phase3-review', productId: 'aurora', userId, rating: 5, text: 'Keep this review.', status: 'approved', placeholder: false });
+  await Review.create({ id: 'phase3-review', productId: 'aurora', userId, rating: 5, text: 'Keep this review.', status: 'published', placeholder: false, legacy: false, verifiedPurchase: false });
   await Cart.create({ userId, lines: [{ productId: 'aurora', colorId: 'black', quantity: 1 }] });
   const moderated = await admin.agent.patch('/api/admin/reviews/phase3-review').set('x-csrf-token', admin.token).send({
-    status: 'rejected', rating: 1, text: 'Changed by attacker', userId: 'attacker', approved: true,
+    status: 'hidden', rating: 1, text: 'Changed by attacker', userId: 'attacker', approved: true,
   });
   assert.equal(moderated.status, 200);
   const reviewAfterModeration = await Review.findOne({ id: 'phase3-review' }).lean();
-  assert.equal(reviewAfterModeration.status, 'rejected');
+  assert.equal(reviewAfterModeration.status, 'hidden');
   assert.equal(reviewAfterModeration.rating, 5);
   assert.equal(reviewAfterModeration.text, 'Keep this review.');
   assert.equal(String(reviewAfterModeration.userId), userId);
+  const republished = await admin.agent.patch('/api/admin/reviews/phase3-review').set('x-csrf-token', admin.token).send({ status: 'published' });
+  assert.equal(republished.status, 200);
+  assert.equal((await Review.findOne({ id: 'phase3-review' })).status, 'published');
   current = (await admin.agent.get(`/api/admin/users/${userId}`)).body.user;
   const deleteMassAssignment = await admin.agent.delete(`/api/admin/users/${userId}`).set('x-csrf-token', admin.token).send({
     email: current.email, expectedUpdatedAt: current.updatedAt, role: 'admin', isActive: false, passwordHash: 'attacker-controlled-hash',

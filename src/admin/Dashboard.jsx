@@ -93,23 +93,19 @@ function OrderChart({ series, days }) {
 function ToDo({ data, sectionErrors, onAction, pendingKey, errors, onClearError, lastOrderAt, onRetry }) {
   const rows = useMemo(() => [
     ...(data.orders || []).map((item) => ({ ...item, type: 'order', key: `order:${item.orderNumber}` })),
-    ...(data.reviews || []).map((item) => ({ ...item, type: 'review', key: `review:${item.id}` })),
     ...(data.lowStock || []).map((item) => ({ ...item, type: 'stock', key: `stock:${item.productId}:${item.colorId}` })),
   ].slice(0, 5), [data]);
   return <section className="admin-todo" aria-labelledby="todo-title">
     <header className="admin-section-heading"><h2 id="todo-title">To do</h2><Link to="/admin/orders" className="admin-text-link">View all</Link></header>
     {sectionErrors.orders ? <p className="admin-section-inline-error" role="alert">Orders could not load. <button type="button" onClick={onRetry}>Retry</button></p> : null}
-    {sectionErrors.reviews ? <p className="admin-section-inline-error" role="alert">Reviews could not load. <button type="button" onClick={onRetry}>Retry</button></p> : null}
     {sectionErrors.stock ? <p className="admin-section-inline-error" role="alert">Stock could not load. <button type="button" onClick={onRetry}>Retry</button></p> : null}
     {rows.length ? <ul className="admin-todo-list">{rows.map((item) => <li className="admin-todo-row" key={item.key}>
       <div className="admin-todo-copy">
     {item.type === 'order' ? <><Link to={`/admin/orders/${item.orderNumber}`} className="admin-todo-title">{item.orderNumber}</Link><p>{item.customer} · {money(item.total)} · {age(item.createdAt)}</p></> : null}
-        {item.type === 'review' ? <><strong className="admin-todo-title">{item.author}</strong><p>{item.productName} · {item.rating} stars · {age(item.createdAt)}</p><p className="admin-review-excerpt">“{item.excerpt}{item.excerpt.length >= 120 ? '…' : ''}”</p></> : null}
         {item.type === 'stock' ? <><strong className="admin-todo-title">{item.name} · {item.colorName}</strong><p>{item.stockCount === 0 ? 'Out of stock' : `${item.stockCount} left`}</p></> : null}
       </div>
       <div className="admin-todo-actions">
         {item.type === 'order' ? <button type="button" className="admin-inline-action" disabled={pendingKey.startsWith(`${item.key}:`)} aria-busy={pendingKey === `${item.key}:confirm`} onClick={() => onAction(item, 'confirm')}>{pendingKey === `${item.key}:confirm` ? 'Confirming…' : 'Confirm'}</button> : null}
-        {item.type === 'review' ? <><button type="button" className="admin-inline-action" disabled={pendingKey.startsWith(`${item.key}:`)} aria-busy={pendingKey === `${item.key}:approved`} onClick={() => onAction(item, 'approved')}>{pendingKey === `${item.key}:approved` ? 'Approving…' : 'Approve'}</button><button type="button" className="admin-inline-action is-secondary" disabled={pendingKey.startsWith(`${item.key}:`)} aria-busy={pendingKey === `${item.key}:rejected`} onClick={() => onAction(item, 'rejected')}>{pendingKey === `${item.key}:rejected` ? 'Rejecting…' : 'Reject'}</button></> : null}
         {item.type === 'stock' ? <Link className="admin-inline-action" to={`/admin/products/${item.productId}`}>Restock</Link> : null}
       </div>
       {errors[item.key] ? <p className="admin-inline-error" role="alert">{errors[item.key]} <button type="button" onClick={() => onClearError(item.key)}>Dismiss</button></p> : null}
@@ -158,10 +154,6 @@ export default function Dashboard() {
           byStatus: { ...current.byStatus, pending: Math.max(0, current.byStatus.pending - 1), confirmed: current.byStatus.confirmed + 1 },
         }));
         setToast(`Order ${item.orderNumber} confirmed.`);
-      } else {
-        await api(`/api/admin/reviews/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
-        setData((current) => current && ({ ...current, toDo: { ...current.toDo, reviews: current.toDo.reviews.filter((review) => review.id !== item.id) } }));
-        setToast(nextStatus === 'approved' ? 'Review approved.' : 'Review rejected.');
       }
     } catch (err) {
       setActionErrors((current) => ({ ...current, [item.key]: err.message }));

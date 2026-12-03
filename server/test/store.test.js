@@ -163,13 +163,20 @@ test('register requires Gmail, canonicalizes uniqueness, and login stays generic
   assert.equal(storedCart.lines[0].price, undefined);
   assert.equal(storedCart.lines[0].userId, undefined);
 
+  await Order.create({
+    orderNumber: 'NOIR-REVIEW-OWNED', userId: created.body.id, email: 'newbuyer@gmail.com', phone: '',
+    items: [{ productId: 'priced-cable', name: 'Priced cable', colorId: 'black', colorName: 'Black', unitPrice: 19, quantity: 1 }],
+    shippingAddress: shippingAddress(), subtotal: 19, shipping: 12, total: 31, status: 'delivered', deliveredAt: new Date(),
+    paymentMethod: 'cod', paymentStatus: 'pending', idempotencyKey: 'test:review:owned', stockCommitted: true, placeholder: false,
+  });
   const review = await session.client.post('/api/products/priced-cable/reviews').set('x-csrf-token', session.token).send({
     rating: 5, text: '"><svg onload=alert(1)>', approved: true, status: 'approved', userId: 'attacker', createdAt: '2000-01-01T00:00:00.000Z',
   });
   assert.equal(review.status, 201);
   const storedReview = await Review.findOne({ id: review.body.id }).lean();
   assert.equal(String(storedReview.userId), created.body.id);
-  assert.equal(storedReview.status, 'pending');
+  assert.equal(storedReview.status, 'published');
+  assert.equal(storedReview.verifiedPurchase, true);
   assert.equal(storedReview.text, '"><svg onload=alert(1)>');
   assert.equal(storedReview.approved, undefined);
 
@@ -629,13 +636,14 @@ test('account order reads stay scoped to the signed-in user', async () => {
     .set('idempotency-key', 'idor-order-owner-b').send(body('order.owner.b@gmail.com'));
   assert.equal(orderA.status, 201);
   assert.equal(orderB.status, 201, JSON.stringify(orderB.body));
+  await Order.updateOne({ orderNumber: orderA.body.orderNumber }, { $set: { status: 'delivered', deliveredAt: new Date() } });
 
-  const reviewA = await userA.client.post('/api/products/priced-cable/reviews').set('x-csrf-token', userA.token)
-    .send({ rating: 5, text: 'Private pending review' });
+  const reviewA = await userA.client.post('/api/products/idor-order-product/reviews').set('x-csrf-token', userA.token)
+    .send({ rating: 5, text: 'Published verified review' });
   assert.equal(reviewA.status, 201);
-  assert.equal((await userB.client.get('/api/products/priced-cable/reviews')).body.reviews.length, 0);
-  assert.equal((await userB.client.patch(`/api/products/priced-cable/reviews/${reviewA.body.id}`).set('x-csrf-token', userB.token)
-    .send({ status: 'approved' })).status, 404);
+  assert.equal((await userB.client.get('/api/products/idor-order-product/reviews')).body.reviews.length, 1);
+  assert.equal((await userB.client.patch(`/api/admin/reviews/${reviewA.body.id}`).set('x-csrf-token', userB.token)
+    .send({ status: 'hidden' })).status, 403);
 
   const listB = await userB.client.get('/api/account/orders');
   assert.deepEqual(listB.body.orders.map((order) => order.orderNumber), [orderB.body.orderNumber]);

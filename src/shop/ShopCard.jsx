@@ -91,7 +91,7 @@ export default function ShopCard({ product, open, onToggle, onClose, onAdd }) {
           <span aria-label={`Rated ${product.rating} out of 5`}>{product.rating}</span>
           <span aria-hidden="true"> · </span>
           <span className="sr-only">from </span>
-          {product.reviewCount.toLocaleString('en-US')}
+          {product.placeholder ? 'Demo rating' : `${product.reviewCount.toLocaleString('en-US')} reviews`}
           <span className="sr-only"> reviews</span>
         </span>
         <span className="catalog-price">

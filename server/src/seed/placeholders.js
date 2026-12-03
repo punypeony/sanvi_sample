@@ -47,8 +47,10 @@ export function productFromCatalog(source, previous) {
     images: source.images,
     relatedIds: source.relatedIds,
     fitsIds: source.fitsIds ?? [],
-    rating: source.rating,
-    reviewCount: source.reviewCount,
+    // Ratings in the shared catalog are demo marketing copy, not customer reviews.
+    rating: 0,
+    reviewCount: 0,
+    reviewTotal: 0,
     colorways: source.colorways.map((colorway) => {
       const prior = previousColorways.find((item) => item.id === colorway.id);
       const stockCount = prior
@@ -71,7 +73,6 @@ export function productFromCatalog(source, previous) {
 export function buildReviewPlans() {
   return placeholderReviews.map((review, index) => {
     const last = index === placeholderReviews.length - 1;
-    const beforeLast = index === placeholderReviews.length - 2;
     return {
       id: review.id,
       productId: 'noir-over-ear',
@@ -80,7 +81,8 @@ export function buildReviewPlans() {
       rating: review.rating,
       text: review.text,
       colorway: review.colorway,
-      status: last ? 'rejected' : beforeLast ? 'pending' : 'approved',
+      status: last ? 'hidden' : 'published',
+      legacy: true,
     };
   });
 }

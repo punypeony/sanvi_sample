@@ -3838,3 +3838,65 @@ button {
   transform: translate(-50%, -50%);
   color: #d1d5db;
 }
+
+.verified-purchase, .review-legacy-label {
+  display: inline-flex;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 999px;
+  color: #d8dde5;
+  font-size: 11px;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+.review-legacy-label { color: #b7bec9; }
+.review-field-hint { color: #aeb4be; font-size: 12px; }
+.account-reviewable { display: grid; gap: 10px; margin-top: 24px; }
+.account-reviewable h3 { margin: 0; color: #f0f2f5; font-size: 16px; }
+.account-reviewable-row { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); }
+.account-reviewable-row > span:first-child { color: #f0f2f5; }
+.account-reviewable-row .button-secondary { min-height: 40px; text-decoration: none; }
+
+.review-prompt-backdrop { position: fixed; z-index: 11000; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: max(24px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom)); background: rgba(0,0,0,.72); }
+.review-prompt { position: relative; width: min(100%, 520px); max-height: min(88dvh, 800px); overflow-y: auto; overscroll-behavior: contain; padding: 30px; border: 1px solid rgba(255,255,255,.16); border-radius: 22px; background: #101114; color: #f2f3f5; box-shadow: 0 28px 90px rgba(0,0,0,.5); }
+.review-prompt h2 { max-width: calc(100% - 40px); margin: 10px 0 16px; font-size: clamp(25px, 5vw, 34px); letter-spacing: -.035em; line-height: 1.12; overflow-wrap: anywhere; }
+.review-prompt > .product-image { width: 76px; height: 76px; margin: 12px 0; }
+.review-prompt-close { position: absolute; top: 12px; right: 12px; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid rgba(255,255,255,.18); border-radius: 50%; background: transparent; color: #fff; font-size: 24px; cursor: pointer; }
+.review-prompt-rating { margin: 14px 0 18px; padding: 0; border: 0; }
+.review-prompt-rating legend { margin-bottom: 8px; color: #d1d5dc; font-size: 13px; }
+.review-prompt-rating [role="radiogroup"] { display: flex; gap: 6px; }
+.review-prompt-rating label { position: relative; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; color: #737b87; cursor: pointer; }
+.review-prompt-rating label:has(input:checked) { border-color: #f4d78c; color: #f4d78c; }
+.review-prompt-rating input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.review-prompt-rating label:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+.review-prompt-rating label > span[aria-hidden="true"] { font-size: 20px; }
+.review-prompt-text { display: grid; gap: 7px; margin-bottom: 16px; color: #d1d5dc; font-size: 13px; }
+.review-prompt-text textarea { width: 100%; min-height: 100px; resize: vertical; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: 12px; background: rgba(255,255,255,.045); color: #fff; font: inherit; }
+.review-prompt-text span { justify-self: end; color: #aeb4be; font-size: 12px; }
+.review-prompt form > .route-button { width: 100%; }
+.review-prompt-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.review-prompt-actions button { min-height: 44px; padding: 8px 12px; border: 0; background: transparent; color: #c6cbd3; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.review-prompt button:disabled { opacity: .55; cursor: wait; }
+.admin-review-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 18px 0; }
+.admin-review-filters label { display: grid; gap: 5px; min-width: 130px; color: #c9ccd2; font-size: 12px; }
+.admin-review-filters input, .admin-review-filters select { min-height: 42px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: #101114; color: #f4f4f2; font: inherit; }
+.admin-review-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.admin-review-copy { overflow-wrap: anywhere; white-space: pre-wrap; }
+.admin-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 20px 0; }
+.admin-pagination button { min-height: 42px; padding: 8px 14px; }
+.admin-confirm-backdrop { position: fixed; z-index: 10020; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.76); }
+.admin-confirm-dialog { width: min(100%, 500px); padding: 24px; border: 1px solid var(--border-strong); border-radius: 16px; background: #121316; box-shadow: 0 22px 70px #0009; }
+.admin-confirm-dialog h2 { margin-top: 0; }
+.admin-confirm-dialog label { display: grid; gap: 7px; margin: 14px 0; }
+.admin-confirm-dialog input { min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #090a0c; color: #fff; font: inherit; }
+
+@media (max-width: 600px) {
+  .review-prompt-backdrop { align-items: end; padding: max(12px, env(safe-area-inset-top)) 0 0; }
+  .review-prompt { width: 100%; max-height: 94dvh; padding: 28px 20px max(24px, env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+  .review-prompt-close { top: 10px; right: 10px; }
+  .account-reviewable-row { align-items: flex-start; flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .review-prompt *, .admin-confirm-dialog * { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+}

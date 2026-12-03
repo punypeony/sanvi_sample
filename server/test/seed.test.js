@@ -47,9 +47,10 @@ test('seed writes the placeholder catalog once', async () => {
   assert.equal(noir.colorways.find((item) => item.id === 'ivory').stockCount, 0);
   assert.equal(noir.colorways.find((item) => item.id === 'ivory').stock, 'out_of_stock');
 
-  assert.equal(await Review.countDocuments({ status: 'approved' }), 10);
-  assert.equal(await Review.countDocuments({ status: 'pending' }), 1);
-  assert.equal(await Review.countDocuments({ status: 'rejected' }), 1);
+  assert.equal(await Review.countDocuments({ status: 'published', placeholder: true, legacy: true }), 11);
+  assert.equal(await Review.countDocuments({ status: 'hidden', placeholder: true, legacy: true }), 1);
+  assert.equal(noir.rating, 0);
+  assert.equal(noir.reviewCount, 0);
 
   for (const status of STATUSES) {
     assert.ok(await Order.countDocuments({ status }) >= 1, status);

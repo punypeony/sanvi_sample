@@ -13,6 +13,12 @@ const addressSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const reviewPromptStateSchema = new mongoose.Schema({
+  productId: { type: String, required: true, maxlength: 60 },
+  snoozedUntil: { type: Date, default: null },
+  dismissed: { type: Boolean, default: false },
+}, { _id: false });
+
 const userSchema = new mongoose.Schema(
   {
     email: {
@@ -29,6 +35,11 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, trim: true, maxlength: 24, default: '' },
     role: { type: String, required: true, enum: ['customer', 'admin'], default: 'customer' },
     addresses: { type: [addressSchema], default: [] },
+    reviewPromptStates: {
+      type: [reviewPromptStateSchema],
+      default: [],
+      validate: { validator: (states) => states.length <= 100, message: 'Review prompt choices exceed the account limit.' },
+    },
     isActive: { type: Boolean, required: true, default: true },
     deletedAt: { type: Date, default: null, index: true },
     lastSignInAt: { type: Date, default: null },

@@ -19,7 +19,7 @@ const navItems = [
   { label: 'Products', to: '/admin/products', icon: Package },
   { label: 'Orders', to: '/admin/orders', icon: ShoppingBag, badge: 'orders' },
   { label: 'Customers', to: '/admin/users', icon: Users },
-  { label: 'Reviews', to: '/admin/reviews', icon: Star, badge: 'reviews' },
+  { label: 'Reviews', to: '/admin/reviews', icon: Star },
   { label: 'Audit log', to: '/admin/audit', icon: Activity, audit: true },
 ];
 const titleFor = (path) => {
@@ -76,7 +76,7 @@ function AdminWorkspace({ user, logout, children }) {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('sanvi-admin-sidebar') === 'collapsed'; } catch { return false; } });
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [counts, setCounts] = useState({ orders: 0, reviews: 0 });
+  const [counts, setCounts] = useState({ orders: 0 });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const menuButton = useRef(null);
@@ -88,10 +88,10 @@ function AdminWorkspace({ user, logout, children }) {
   useEffect(() => { document.querySelector('.admin-content-head h1')?.focus({ preventScroll: true }); }, [location.pathname]);
   useEffect(() => {
     let live = true;
-    Promise.allSettled([api('/api/admin/orders?status=pending'), api('/api/admin/reviews?status=pending')]).then(([orders, reviews]) => {
+    api('/api/admin/orders?status=pending').then((orders) => {
       if (!live) return;
-      setCounts({ orders: orders.status === 'fulfilled' ? orders.value.orders?.length || 0 : 0, reviews: reviews.status === 'fulfilled' ? reviews.value.reviews?.length || 0 : 0 });
-    });
+      setCounts({ orders: orders.orders?.length || 0 });
+    }).catch(() => { if (live) setCounts({ orders: 0 }); });
     return () => { live = false; };
   }, [location.pathname]);
   useEffect(() => {

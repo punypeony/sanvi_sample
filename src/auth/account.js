@@ -47,6 +47,12 @@ export function useSignOut() {
       // Use the default color when browser storage is unavailable.
     }
     const params = new URLSearchParams({ color: colorId });
+    try {
+      for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+        const key = sessionStorage.key(index);
+        if (key?.startsWith('sanvi-review-prompt-session:')) sessionStorage.removeItem(key);
+      }
+    } catch { /* session storage is optional */ }
     releaseUser();
     // A full navigation avoids RequireUser racing the sign-out and redirecting
     // back to /account before the router processes the public home route.

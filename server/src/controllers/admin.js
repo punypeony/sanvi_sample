@@ -17,7 +17,7 @@ import {
   updateProduct,
   collectOrderPayment,
 } from '../services/admin.js';
-import { listAdminReviews, setReviewStatus } from '../services/reviews.js';
+import { deleteReview, listAdminReviews, setReviewStatus } from '../services/reviews.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { createUser as createManagedUser, deleteUser as deleteManagedUser, getUser as getManagedUser, listUsers as listManagedUsers, resetUserPassword as resetManagedUserPassword, updateUser as updateManagedUser } from '../services/users.js';
 
@@ -140,7 +140,7 @@ export const updateRole = asyncHandler(async (req, res) => {
 });
 
 export const showReviews = asyncHandler(async (req, res) => {
-  res.json(await listAdminReviews(req.validated.query.status));
+  res.json(await listAdminReviews(req.validated.query));
 });
 
 export const updateReview = asyncHandler(async (req, res) => {
@@ -149,6 +149,10 @@ export const updateReview = asyncHandler(async (req, res) => {
     status: req.validated.body.status,
     actorId: req.user._id,
   }));
+});
+
+export const removeReview = asyncHandler(async (req, res) => {
+  res.json(await deleteReview({ ...req.validated.body, id: req.validated.params.id, actorId: req.user._id }));
 });
 
 export const showAudit = asyncHandler(async (_req, res) => {

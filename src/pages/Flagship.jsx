@@ -98,7 +98,7 @@ function FlagshipHeader({ product, colorId, onColorChange }) {
         <h1 id="flagship-name">{product.name}</h1>
         <p className="flagship-rating">
           <a href="#reviews">
-            {product.rating} / 5 · {product.reviewCount.toLocaleString('en-US')} reviews
+            {product.placeholder ? 'Demo rating · See customer reviews' : `${Number(product.rating || 0).toFixed(1)} / 5 · ${product.reviewCount.toLocaleString('en-US')} reviews`}
           </a>
         </p>
         <p className="flagship-price">{money(offer.price)}</p>
@@ -230,11 +230,11 @@ export default function Flagship({ product }) {
       price: product.price,
       availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     },
-    aggregateRating: {
+    ...(!product.placeholder && product.reviewCount > 0 ? { aggregateRating: {
       '@type': 'AggregateRating',
       ratingValue: product.rating,
       reviewCount: product.reviewCount,
-    },
+    } } : {}),
   };
 
   return (

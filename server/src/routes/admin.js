@@ -20,12 +20,13 @@ import {
   updateUser,
   resetUserPassword,
   updateReview,
+  removeReview,
   uploadImage,
 } from '../controllers/admin.js';
 import { requireAdmin, requireCsrfForWrites } from '../middleware/auth.js';
 import { imageUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
-import { adminListSchema, moderateSchema } from '../validators/reviews.js';
+import { adminListSchema, deleteSchema as deleteReviewSchema, moderateSchema } from '../validators/reviews.js';
 import {
   createProductSchema,
   orderListSchema,
@@ -63,6 +64,7 @@ router.post('/users/:id/password', validate(resetUserPasswordSchema), resetUserP
 router.delete('/users/:id', validate(deleteUserSchema), deleteUser);
 router.get('/reviews', validate(adminListSchema), showReviews);
 router.patch('/reviews/:id', validate(moderateSchema), updateReview);
+router.delete('/reviews/:id', validate(deleteReviewSchema), removeReview);
 router.get('/audit', showAudit);
 
 export default router;

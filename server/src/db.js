@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { config } from './config/index.js';
+import { ensureReviewMigration } from './services/reviews.js';
 
 mongoose.set('strictQuery', true);
 mongoose.set('bufferCommands', false);
@@ -24,8 +25,15 @@ function updateState(next) {
   else if (next === 'down') console.warn('[db] MongoDB unavailable. Start MongoDB with `docker compose up -d` or start your local mongod.');
 }
 
-mongoose.connection.on('connected', () => updateState('connected'));
-mongoose.connection.on('reconnected', () => updateState('connected'));
+let migrationLogWritten = false;
+function migrateOnConnection() {
+  updateState('connected');
+  void ensureReviewMigration().then(() => {
+    if (!migrationLogWritten) { migrationLogWritten = true; console.info('[reviews] startup migration complete.'); }
+  }).catch((error) => console.error('[reviews] startup migration failed:', error.message));
+}
+mongoose.connection.on('connected', migrateOnConnection);
+mongoose.connection.on('reconnected', migrateOnConnection);
 mongoose.connection.on('disconnected', () => {
   updateState('down');
   if (monitorRequested && !stopped) void startDbMonitor();

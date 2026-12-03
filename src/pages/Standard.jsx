@@ -56,11 +56,11 @@ export default function Standard({ product }) {
       price: offer.price,
       availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     },
-    aggregateRating: {
+    ...(!product.placeholder && product.reviewCount > 0 ? { aggregateRating: {
       '@type': 'AggregateRating',
       ratingValue: product.rating,
       reviewCount: product.reviewCount,
-    },
+    } } : {}),
   };
 
   return (
@@ -72,7 +72,7 @@ export default function Standard({ product }) {
           <h1>{product.name}</h1>
           <p className="flagship-rating">
             <a href="#reviews">
-              {product.rating} / 5 · {product.reviewCount.toLocaleString('en-US')} reviews
+              {product.placeholder ? 'Demo rating · See customer reviews' : `${Number(product.rating || 0).toFixed(1)} / 5 · ${product.reviewCount.toLocaleString('en-US')} reviews`}
             </a>
           </p>
           <p className="product-price">
@@ -191,7 +191,7 @@ export default function Standard({ product }) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
       <PageReady
         title={`${product.name} — SANVI Audio`}
-        description={`${product.tagline} $${offer.price}. Placeholder product page.`}
+        description={`${product.tagline} $${offer.price}.${product.placeholder ? ' Placeholder product page.' : ''}`}
       />
     </article>
   );

@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
@@ -23,6 +23,20 @@ export default function Account() {
     enabled: Boolean(user),
     queryFn: () => api('/api/account/orders'),
   });
+  const reviewable = useQuery({
+    queryKey: ['reviewable-products', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api('/api/account/reviewable-products'),
+  });
+
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key !== 'sanvi-review-prompt-refresh' || !user?.id) return;
+      void client.invalidateQueries({ queryKey: ['reviewable-products', user.id] });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [client, user?.id]);
 
   if (!user) return <p className="sr-only">Loading</p>;
 
@@ -164,13 +178,31 @@ export default function Account() {
       <SurfaceCard id="orders" className="account-section" aria-labelledby="orders-title">
         <div className="account-section-heading"><h2 id="orders-title">Orders</h2></div>
         {orders.isPending ? <div className="account-loading" role="status">Loading orders<span /></div> : null}
-        {orders.isError ? <p className="form-alert" role="alert">{orders.error.message}</p> : null}
+          {orders.isError ? <p className="form-alert" role="alert">Your orders could not be loaded. Try again.</p> : null}
         {orders.data && orders.data.orders.length === 0 ? <div className="account-empty"><p>No orders yet.</p><p>Your orders will appear here after checkout.</p><Link className="button-secondary" to="/shop">Browse the shop</Link></div> : null}
         <ul className="account-orders">
           {orders.data?.orders.map((item) => (
             <li key={item.orderNumber}><Link to={`/orders/${item.orderNumber}`}><span><strong>{item.orderNumber}</strong><span className={`status-badge status-${item.status}`}>{item.status}</span></span><span className="account-order-total">${item.total}</span></Link></li>
           ))}
         </ul>
+        <div className="account-reviewable" aria-labelledby="account-reviews-title">
+          <h3 id="account-reviews-title">Product reviews</h3>
+          {reviewable.isPending ? <p role="status">Loading products from delivered orders.</p> : null}
+          {reviewable.isError ? <p className="form-alert" role="alert">Your delivered-order review list could not be loaded. Try again.</p> : null}
+          {reviewable.data?.products.length === 0 ? <p>Products from delivered orders will appear here.</p> : null}
+          <ul className="account-orders">
+            {reviewable.data?.products.map((product) => (
+              <li key={product.id}>
+                <div className="account-reviewable-row">
+                  <span>{product.name}</span>
+                  {product.reviewed
+                    ? <span className="status-badge">Reviewed{product.reviewStatus === 'hidden' ? ' · Hidden' : ''}</span>
+                    : <Link className="button-secondary" to={`/products/${product.slug}#reviews`}>Write a review</Link>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       </SurfaceCard>
 
       <SurfaceCard id="password" className="account-section" aria-labelledby="password-title">

@@ -34,3 +34,13 @@ export const orderNumberLookupLimiter = limiter(3, undefined, {
     return createHash('sha256').update(orderNumber).digest('hex');
   },
 });
+
+export const reviewIpLimiter = limiter(20, undefined, {
+  standardHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'You have submitted several reviews. Please wait and try again.' } }),
+});
+export const reviewUserLimiter = limiter(5, undefined, {
+  standardHeaders: false,
+  keyGenerator(req) { return `user:${String(req.user?._id || req.ip)}`; },
+  handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'You have submitted several reviews. Please wait and try again.' } }),
+});

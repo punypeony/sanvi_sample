@@ -56,6 +56,7 @@ const productSchema = new mongoose.Schema(
     fitsIds: { type: [String], default: [] },
     rating: { type: Number, required: true, min: 0, max: 5 },
     reviewCount: { type: Number, required: true, min: 0 },
+    reviewTotal: { type: Number, required: true, min: 0, default: 0 },
     colorways: { type: [colorwaySchema], required: true },
   },
   { timestamps: true, id: false },

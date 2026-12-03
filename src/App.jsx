@@ -9,6 +9,7 @@ import { COLORWAYS_BY_ID, DEFAULT_COLORWAY_ID } from './three/colorways';
 import ShopSkeleton from './shop/ShopSkeleton';
 import Navbar from './sections/Navbar';
 import AuthModal from './components/AuthModal';
+import ReviewPrompt from './components/ReviewPrompt';
 import { ScrollTrigger } from './scroll/gsap';
 import { useSmoothScroll } from './scroll/useSmoothScroll';
 import { useRouteScroll } from './scroll/useRouteScroll';
@@ -179,6 +180,7 @@ function Shell() {
       </a>
       <Navbar />
       <AuthModal />
+      <ReviewPrompt />
       <p id="route-announcer" className="sr-only" aria-live="polite" />
       {story && (
         <SafeView key={pathname}><Suspense fallback={<StageFailure />}>

@@ -37,6 +37,7 @@ export async function changeOrderStatus(orderNumber, next, actor) {
   const from = current.status;
   const restoresStock = RESTORES.has(next) && Boolean(current.stockCommitted);
   const changes = { status: next };
+  if (next === 'delivered') changes.deliveredAt = new Date();
   if (restoresStock) changes.stockCommitted = false;
   const saved = await Order.findOneAndUpdate(
     { _id: current._id, status: from, stockCommitted: Boolean(current.stockCommitted) },

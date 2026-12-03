@@ -23,7 +23,7 @@ models-src/
 dist-ssr
 *.local
 .tmp-*
-
+backup/
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

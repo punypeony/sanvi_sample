@@ -194,6 +194,8 @@ export async function runSeed({ log = console.log } = {}) {
         colorway: review.colorway,
         status: review.status,
         placeholder: true,
+        legacy: true,
+        verifiedPurchase: false,
       });
     }
   }

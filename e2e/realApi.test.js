@@ -117,6 +117,12 @@ test('real API: Gmail auth, cart, COD, guest lookup, reset, and admin status wri
   await picker.getByRole('button', { name: 'Add to cart' }).click();
   const drawer = page.getByRole('dialog', { name: 'Shopping cart' });
   await drawer.waitFor();
+  await drawer.getByRole('button', { name: 'Close shopping cart' }).click();
+  const slate = page.locator('.shop-card').filter({ hasText: 'Slate' }).first();
+  await slate.getByRole('button', { name: 'Add to cart' }).click();
+  const slatePicker = page.getByRole('dialog', { name: /color for slate/i });
+  await slatePicker.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('dialog', { name: 'Shopping cart' }).waitFor();
   await page.getByRole('button', { name: /checkout/i }).click();
   await page.waitForURL(/\/checkout/, { waitUntil: 'domcontentloaded' });
   await page.locator('input[name="name"]').fill('Browser QA');
@@ -170,6 +176,68 @@ test('real API: Gmail auth, cart, COD, guest lookup, reset, and admin status wri
   await goto(page, `${BASE}/admin/orders/NOIR-1005`);
   await page.getByRole('button', { name: 'Mark confirmed' }).click();
   await page.getByText('Marked confirmed.').waitFor();
+
+  await goto(page, `${BASE}/admin/orders/${orderNumber}`);
+  for (const status of ['confirmed', 'packed', 'shipped', 'delivered']) {
+    await page.getByRole('button', { name: `Mark ${status}`, exact: true }).click();
+    await page.getByText(`Marked ${status}.`, { exact: true }).waitFor();
+  }
+
+  await page.locator('.admin-profile').click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL((url) => url.pathname === '/' && !url.searchParams.has('auth'), { waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: /sign in/i }).first().click();
+  await page.locator('.auth-modal-view input[name="email"]').fill(email);
+  await page.locator('.auth-modal-view input[name="password"]').fill('Sanvi-Reset-2026!');
+  await page.getByRole('button', { name: /^sign in$/i }).click();
+  await page.waitForURL(/\/account/, { waitUntil: 'domcontentloaded' });
+  await goto(page, BASE);
+  const reviewPrompt = page.getByRole('dialog', { name: /how was travel case/i });
+  await reviewPrompt.waitFor({ timeout: 12_000 });
+  await reviewPrompt.getByRole('radio', { name: '5 stars' }).check();
+  await reviewPrompt.locator('textarea').fill('Comfortable on my commute. <script>not executed</script>');
+  assert.equal(await page.locator('.review-prompt').count(), 1, 'rating and text updates keep the prompt open');
+  await page.getByRole('button', { name: 'Submit review' }).click();
+  await page.getByRole('heading', { name: 'Thank you.' }).waitFor();
+  await page.waitForTimeout(1_000);
+  const secondPrompt = page.getByRole('dialog', { name: /how was slate/i });
+  await secondPrompt.waitFor();
+  await secondPrompt.getByRole('button', { name: 'Close review prompt' }).click();
+
+  await goto(page, `${BASE}/products/slate#reviews`);
+  const productReviewForm = page.locator('#reviews form');
+  await productReviewForm.waitFor();
+  const secondTab = await context.newPage();
+  await goto(secondTab, `${BASE}/products/slate#reviews`);
+  await secondTab.locator('#reviews form').waitFor();
+  await productReviewForm.locator('select[name="rating"]').selectOption('4');
+  await productReviewForm.locator('textarea[name="text"]').fill('Written from the product page after delivery.');
+  await productReviewForm.getByRole('button', { name: 'Publish review' }).click();
+  await page.locator('#reviews [role="status"]').filter({ hasText: /review is published/i }).waitFor();
+  await secondTab.locator('#reviews .route-note').filter({ hasText: 'You have reviewed this product.' }).waitFor();
+  assert.equal(await secondTab.locator('#reviews form').count(), 0, 'a second tab updates when this account publishes the review');
+  await secondTab.close();
+
+  await goto(page, `${BASE}/account`);
+  await page.getByText('Slate', { exact: true }).waitFor();
+  assert.ok(await page.getByText('Reviewed', { exact: true }).count() >= 2, 'both delivered products should be listed as reviewed');
+  await page.getByRole('button', { name: /sign out/i }).click();
+  await page.waitForURL((url) => url.pathname === '/' && !url.searchParams.has('auth'), { waitUntil: 'domcontentloaded' });
+  await goto(page, `${BASE}/?auth=signin`);
+  await page.locator('.auth-modal-view input[name="email"]').fill(ADMIN_EMAIL);
+  await page.locator('.auth-modal-view input[name="password"]').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /^sign in$/i }).click();
+  await page.waitForURL(/\/admin(?:\?|$)/, { waitUntil: 'domcontentloaded' });
+  await goto(page, `${BASE}/admin/reviews`);
+  await page.getByText('Comfortable on my commute.', { exact: false }).waitFor();
+  const newReview = page.locator('.admin-card').filter({ hasText: 'Comfortable on my commute.' });
+  await newReview.getByText('Verified purchase', { exact: true }).waitFor();
+  await newReview.getByRole('button', { name: 'Hide review' }).click();
+  await page.getByText('Review hidden. You can publish it again from Hidden.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Hidden', exact: true }).click();
+  const hiddenReview = page.locator('.admin-card').filter({ hasText: 'Comfortable on my commute.' });
+  await hiddenReview.getByRole('button', { name: 'Publish review' }).click();
+  await page.getByText('Review published.', { exact: true }).waitFor();
 
   await goto(page, `${BASE}/admin/products/noir-over-ear`);
   await page.getByLabel('Price').first().fill('421');

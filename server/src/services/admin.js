@@ -3,7 +3,6 @@ import { HttpError } from '../utils/httpError.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { Order } from '../models/Order.js';
 import { Product } from '../models/Product.js';
-import { Review } from '../models/Review.js';
 import { Session } from '../models/Session.js';
 import { User } from '../models/User.js';
 import { ImageDimensionsError, removeImage, saveImage } from '../providers/storage.js';
@@ -48,6 +47,7 @@ function applyProduct(doc, body, { creating }) {
     doc.placeholder = false;
     doc.rating = 0;
     doc.reviewCount = 0;
+    doc.reviewTotal = 0;
     doc.images = [];
     doc.relatedIds = [];
     doc.fitsIds = [];
@@ -66,29 +66,22 @@ export async function dashboard(requestedDays = 30) {
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const currentStart = new Date(today.getTime() - (days - 1) * 86_400_000);
   const previousStart = new Date(currentStart.getTime() - days * 86_400_000);
-  const [ordersResult, productsResult, reviewsResult, usersResult] = await Promise.allSettled([
+  const [ordersResult, productsResult] = await Promise.allSettled([
     Order.find().lean(),
     Product.find({ active: true }).lean(),
-    Review.find({ status: 'pending' }).sort({ createdAt: -1 }).limit(30).lean(),
-    User.find({}).select('_id name').lean(),
   ]);
   const orders = ordersResult.status === 'fulfilled' ? ordersResult.value : [];
   const products = productsResult.status === 'fulfilled' ? productsResult.value : [];
-  const pendingReviews = reviewsResult.status === 'fulfilled' ? reviewsResult.value : [];
-  const users = usersResult.status === 'fulfilled' ? usersResult.value : [];
   const errors = {
     activity: ordersResult.status === 'rejected',
     recentOrders: ordersResult.status === 'rejected',
     pipeline: ordersResult.status === 'rejected',
     toDo: {
       orders: ordersResult.status === 'rejected',
-      reviews: reviewsResult.status === 'rejected' || usersResult.status === 'rejected',
       stock: productsResult.status === 'rejected',
     },
   };
   const byStatus = Object.fromEntries(STATUSES.map((status) => [status, 0]));
-  const usersById = new Map(users.map((user) => [String(user._id), user.name]));
-  const productsById = new Map(products.map((product) => [product.id, product.name]));
   for (const order of orders) byStatus[order.status] = (byStatus[order.status] || 0) + 1;
 
   const inWindow = (value, start, end) => value && new Date(value) >= start && new Date(value) < end;
@@ -126,15 +119,6 @@ export async function dashboard(requestedDays = 30) {
       status: order.status,
       createdAt: order.createdAt,
     }));
-  const reviews = pendingReviews.map((review) => ({
-    id: review.id,
-    author: usersById.get(String(review.userId)) || 'Customer',
-    productId: review.productId,
-    productName: productsById.get(review.productId) || review.productId,
-    rating: review.rating,
-    excerpt: review.text.slice(0, 120),
-    createdAt: review.createdAt,
-  }));
   const lowStock = [];
   for (const product of products) {
     for (const colorway of product.colorways) {
@@ -173,7 +157,7 @@ export async function dashboard(requestedDays = 30) {
     },
     series,
     recentOrders,
-    toDo: { orders: orderTasks, reviews, lowStock },
+    toDo: { orders: orderTasks, lowStock },
     errors,
     lastOrderAt: lastOrder?.createdAt || null,
   };
